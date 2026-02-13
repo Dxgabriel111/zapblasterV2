@@ -164,7 +164,7 @@ export default function NovaCampanha() {
     const id = await saveCampaign("running");
     if (id) {
       toast({ title: "Campanha iniciada!", description: `${selectedContacts.length} disparos criados.` });
-      navigate("/campanhas");
+      navigate(`/campanhas/${id}`);
     }
   };
 
