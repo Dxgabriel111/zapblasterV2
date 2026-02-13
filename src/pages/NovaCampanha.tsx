@@ -65,6 +65,18 @@ export default function NovaCampanha() {
       setWorkspaceId(data?.workspace_id || null);
     }
     load();
+
+    // Check for template prefill from /templates page
+    const prefill = sessionStorage.getItem("template_prefill");
+    if (prefill) {
+      try {
+        const data = JSON.parse(prefill);
+        if (data.message_text) setMessageText(data.message_text);
+        if (data.message_type) setMessageType(data.message_type as MsgType);
+        if (data.image_url) setImageUrl(data.image_url);
+      } catch {}
+      sessionStorage.removeItem("template_prefill");
+    }
   }, []);
 
   const handleImageUpload = useCallback((file: File) => {
