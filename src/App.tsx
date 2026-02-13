@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AppLayout } from "@/components/AppLayout";
 import Dashboard from "@/pages/Dashboard";
+import Conexao from "@/pages/Conexao";
 import PlaceholderPage from "@/pages/PlaceholderPage";
 import NotFound from "./pages/NotFound";
 
@@ -20,7 +21,7 @@ const App = () => (
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/conexao" element={<PlaceholderPage title="Conexão" />} />
+            <Route path="/conexao" element={<Conexao />} />
             <Route path="/contatos" element={<PlaceholderPage title="Contatos" />} />
             <Route path="/grupos" element={<PlaceholderPage title="Grupos" />} />
             <Route path="/campanhas" element={<PlaceholderPage title="Campanhas" />} />
