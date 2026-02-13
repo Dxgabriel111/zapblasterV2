@@ -30,8 +30,7 @@ export function usePermissions(): Permissions {
     async function fetchRole() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
-        // No user logged in — grant full access (no auth system yet)
-        if (mounted) { setRole("admin"); setLoading(false); }
+        if (mounted) { setRole(null); setLoading(false); }
         return;
       }
 
