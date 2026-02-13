@@ -179,24 +179,7 @@ export default function Dashboard() {
       }));
   }, [dispatches]);
 
-  const isEmpty = dispatches.length === 0 && campaigns.length === 0;
-
   if (loading) return null;
-
-  if (isEmpty) {
-    return (
-      <div className="flex flex-col items-center justify-center h-[60vh] text-center gap-4">
-        <div className="h-20 w-20 rounded-2xl bg-muted flex items-center justify-center">
-          <Rocket className="h-10 w-10 text-muted-foreground" />
-        </div>
-        <h2 className="text-xl font-semibold">Nenhum disparo realizado ainda</h2>
-        <p className="text-muted-foreground max-w-md">Crie sua primeira campanha para começar a enviar mensagens em massa pelo WhatsApp.</p>
-        <Button onClick={() => navigate("/campanhas/nova")}>
-          <Megaphone className="h-4 w-4 mr-2" /> Criar Campanha
-        </Button>
-      </div>
-    );
-  }
 
   const statusBadge = (status: string) => {
     const map: Record<string, { label: string; cls: string }> = {
