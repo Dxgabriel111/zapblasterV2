@@ -160,6 +160,20 @@ export function useDispatchEngine(campaignId: string | undefined) {
         continue;
       }
 
+      // Check blacklist before sending
+      const { data: blacklisted } = await supabase
+        .from("blacklist")
+        .select("id")
+        .eq("phone", contact.phone)
+        .limit(1);
+
+      if (blacklisted && blacklisted.length > 0) {
+        await supabase.from("dispatches").update({ status: "failed", error_message: "Número na blacklist" }).eq("id", dispatch.id);
+        addLog({ id: dispatch.id, timestamp: new Date(), phone: contact.phone, contactName: contact.name || "", status: "failed", error: "Blacklist" });
+        await refreshStats();
+        continue;
+      }
+
       // Update to sending
       await supabase.from("dispatches").update({ status: "sending" }).eq("id", dispatch.id);
       setCurrentPhone(contact.phone);
