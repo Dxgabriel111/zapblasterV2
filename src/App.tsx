@@ -6,6 +6,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AppLayout } from "@/components/AppLayout";
 import Dashboard from "@/pages/Dashboard";
 import Conexao from "@/pages/Conexao";
+import Contatos from "@/pages/Contatos";
 import PlaceholderPage from "@/pages/PlaceholderPage";
 import NotFound from "./pages/NotFound";
 
@@ -22,7 +23,7 @@ const App = () => (
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/conexao" element={<Conexao />} />
-            <Route path="/contatos" element={<PlaceholderPage title="Contatos" />} />
+            <Route path="/contatos" element={<Contatos />} />
             <Route path="/grupos" element={<PlaceholderPage title="Grupos" />} />
             <Route path="/campanhas" element={<PlaceholderPage title="Campanhas" />} />
             <Route path="/campanhas/nova" element={<PlaceholderPage title="Nova Campanha" />} />

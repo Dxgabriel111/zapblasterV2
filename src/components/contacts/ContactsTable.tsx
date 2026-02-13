@@ -1,0 +1,369 @@
+import { useState, useCallback, useEffect } from "react";
+import {
+  Search, Filter, Trash2, Download, PhoneCall, Pencil, Loader2,
+  CheckCircle2, XCircle, HelpCircle, ChevronLeft, ChevronRight,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import {
+  Table, TableHeader, TableBody, TableHead, TableRow, TableCell,
+} from "@/components/ui/table";
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { useToast } from "@/hooks/use-toast";
+import { supabase } from "@/integrations/supabase/client";
+import * as uazapi from "@/services/uazapi";
+
+interface Contact {
+  id: string;
+  phone: string;
+  name: string | null;
+  has_whatsapp: boolean | null;
+  is_blacklisted: boolean;
+  source: string | null;
+  custom_fields: Record<string, unknown> | null;
+  created_at: string;
+}
+
+interface ContactsTableProps {
+  workspaceId: string | null;
+  refreshKey: number;
+}
+
+const PAGE_SIZE = 50;
+
+export default function ContactsTable({ workspaceId, refreshKey }: ContactsTableProps) {
+  const { toast } = useToast();
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [verifying, setVerifying] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  // Edit modal
+  const [editContact, setEditContact] = useState<Contact | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const fetchContacts = useCallback(async () => {
+    if (!workspaceId) { setLoading(false); return; }
+    setLoading(true);
+
+    let query = supabase
+      .from("contacts")
+      .select("*", { count: "exact" })
+      .eq("workspace_id", workspaceId)
+      .order("created_at", { ascending: false })
+      .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+
+    if (search) {
+      query = query.or(`phone.ilike.%${search}%,name.ilike.%${search}%`);
+    }
+
+    if (statusFilter === "has_whatsapp") query = query.eq("has_whatsapp", true);
+    else if (statusFilter === "no_whatsapp") query = query.eq("has_whatsapp", false);
+    else if (statusFilter === "unchecked") query = query.is("has_whatsapp", null);
+    else if (statusFilter === "blacklisted") query = query.eq("is_blacklisted", true);
+
+    const { data, count, error } = await query;
+    if (error) {
+      toast({ title: "Erro", description: error.message, variant: "destructive" });
+    } else {
+      setContacts((data as Contact[]) || []);
+      setTotal(count || 0);
+    }
+    setLoading(false);
+  }, [workspaceId, page, search, statusFilter, toast]);
+
+  useEffect(() => { fetchContacts(); }, [fetchContacts, refreshKey]);
+
+  // Reset page when filters change
+  useEffect(() => { setPage(0); }, [search, statusFilter]);
+
+  const toggleSelectAll = () => {
+    if (selected.size === contacts.length) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(contacts.map((c) => c.id)));
+    }
+  };
+
+  const toggleSelect = (id: string) => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setSelected(next);
+  };
+
+  const handleVerify = useCallback(async () => {
+    if (selected.size === 0) return;
+    setVerifying(true);
+    let checked = 0;
+    for (const id of selected) {
+      const contact = contacts.find((c) => c.id === id);
+      if (!contact) continue;
+      try {
+        const res = await uazapi.checkNumber(contact.phone);
+        const hasWa = res?.exists ?? res?.numberExists ?? res?.result ?? null;
+        await supabase.from("contacts").update({ has_whatsapp: !!hasWa }).eq("id", id);
+        checked++;
+      } catch {
+        // skip
+      }
+    }
+    toast({ title: "Verificação concluída", description: `${checked} contatos verificados.` });
+    setVerifying(false);
+    fetchContacts();
+  }, [selected, contacts, toast, fetchContacts]);
+
+  const handleDeleteSelected = useCallback(async () => {
+    if (selected.size === 0) return;
+    setDeleting(true);
+    const { error } = await supabase.from("contacts").delete().in("id", Array.from(selected));
+    if (error) {
+      toast({ title: "Erro", description: error.message, variant: "destructive" });
+    } else {
+      toast({ title: "Excluídos", description: `${selected.size} contatos removidos.` });
+      setSelected(new Set());
+      fetchContacts();
+    }
+    setDeleting(false);
+  }, [selected, toast, fetchContacts]);
+
+  const handleExport = useCallback(() => {
+    const csvRows = [["Telefone", "Nome", "WhatsApp", "Blacklist", "Fonte"].join(",")];
+    contacts.forEach((c) => {
+      csvRows.push(
+        [c.phone, c.name || "", c.has_whatsapp === null ? "" : String(c.has_whatsapp), String(c.is_blacklisted), c.source || ""].join(",")
+      );
+    });
+    const blob = new Blob([csvRows.join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "contatos.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [contacts]);
+
+  const handleDeleteSingle = useCallback(async (id: string) => {
+    const { error } = await supabase.from("contacts").delete().eq("id", id);
+    if (error) {
+      toast({ title: "Erro", description: error.message, variant: "destructive" });
+    } else {
+      fetchContacts();
+    }
+  }, [toast, fetchContacts]);
+
+  const handleEditSave = useCallback(async () => {
+    if (!editContact) return;
+    setSaving(true);
+    const { error } = await supabase.from("contacts").update({ name: editName, phone: editPhone }).eq("id", editContact.id);
+    if (error) {
+      toast({ title: "Erro", description: error.message, variant: "destructive" });
+    } else {
+      toast({ title: "Salvo" });
+      setEditContact(null);
+      fetchContacts();
+    }
+    setSaving(false);
+  }, [editContact, editName, editPhone, toast, fetchContacts]);
+
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+
+  const formatPhone = (phone: string) => {
+    if (phone.length === 13) {
+      return `+${phone.slice(0, 2)} (${phone.slice(2, 4)}) ${phone.slice(4, 9)}-${phone.slice(9)}`;
+    }
+    if (phone.length === 12) {
+      return `+${phone.slice(0, 2)} (${phone.slice(2, 4)}) ${phone.slice(4, 8)}-${phone.slice(8)}`;
+    }
+    return phone;
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Buscar por nome ou número..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-[160px]">
+            <Filter className="h-4 w-4 mr-2" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos</SelectItem>
+            <SelectItem value="has_whatsapp">Com WhatsApp</SelectItem>
+            <SelectItem value="no_whatsapp">Sem WhatsApp</SelectItem>
+            <SelectItem value="unchecked">Não verificado</SelectItem>
+            <SelectItem value="blacklisted">Blacklist</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Button variant="outline" size="sm" onClick={handleVerify} disabled={selected.size === 0 || verifying}>
+          {verifying ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <PhoneCall className="h-4 w-4 mr-1" />}
+          Verificar WhatsApp
+        </Button>
+
+        <Button variant="destructive" size="sm" onClick={handleDeleteSelected} disabled={selected.size === 0 || deleting}>
+          {deleting ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Trash2 className="h-4 w-4 mr-1" />}
+          Excluir Selecionados
+        </Button>
+
+        <Button variant="outline" size="sm" onClick={handleExport}>
+          <Download className="h-4 w-4 mr-1" />
+          Exportar
+        </Button>
+      </div>
+
+      {/* Selection counter */}
+      <p className="text-sm text-muted-foreground">
+        {selected.size > 0 ? `${selected.size} selecionados de ` : ""}{total} contato{total !== 1 ? "s" : ""}
+      </p>
+
+      {/* Table */}
+      {loading ? (
+        <div className="flex justify-center py-16">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </div>
+      ) : contacts.length === 0 ? (
+        <div className="text-center py-16 text-muted-foreground">
+          Nenhum contato encontrado.
+        </div>
+      ) : (
+        <div className="bg-card rounded-xl border overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-10">
+                  <Checkbox
+                    checked={contacts.length > 0 && selected.size === contacts.length}
+                    onCheckedChange={toggleSelectAll}
+                  />
+                </TableHead>
+                <TableHead>Número</TableHead>
+                <TableHead>Nome</TableHead>
+                <TableHead className="text-center">WhatsApp</TableHead>
+                <TableHead className="text-center">Status</TableHead>
+                <TableHead className="text-right">Ações</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {contacts.map((c) => (
+                <TableRow key={c.id} data-state={selected.has(c.id) ? "selected" : undefined}>
+                  <TableCell>
+                    <Checkbox
+                      checked={selected.has(c.id)}
+                      onCheckedChange={() => toggleSelect(c.id)}
+                    />
+                  </TableCell>
+                  <TableCell className="font-mono text-sm">{formatPhone(c.phone)}</TableCell>
+                  <TableCell>{c.name || "—"}</TableCell>
+                  <TableCell className="text-center">
+                    {c.has_whatsapp === true && <CheckCircle2 className="h-4 w-4 text-success mx-auto" />}
+                    {c.has_whatsapp === false && <XCircle className="h-4 w-4 text-destructive mx-auto" />}
+                    {c.has_whatsapp === null && <HelpCircle className="h-4 w-4 text-muted-foreground mx-auto" />}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    {c.is_blacklisted ? (
+                      <Badge variant="outline" className="border-destructive/50 text-destructive text-xs">Blacklist</Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-muted-foreground text-xs">Ativo</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        onClick={() => {
+                          setEditContact(c);
+                          setEditName(c.name || "");
+                          setEditPhone(c.phone);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        onClick={() => handleDeleteSingle(c.id)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between px-4 py-3 border-t">
+              <p className="text-sm text-muted-foreground">
+                Página {page + 1} de {totalPages}
+              </p>
+              <div className="flex gap-1">
+                <Button variant="outline" size="icon" className="h-8 w-8" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages - 1} onClick={() => setPage(page + 1)}>
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Edit Modal */}
+      <Dialog open={!!editContact} onOpenChange={(open) => { if (!open) setEditContact(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Editar Contato</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Telefone</Label>
+              <Input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label>Nome</Label>
+              <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditContact(null)}>Cancelar</Button>
+            <Button onClick={handleEditSave} disabled={saving}>
+              {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+              Salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
