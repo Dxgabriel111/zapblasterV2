@@ -8,6 +8,7 @@ import Dashboard from "@/pages/Dashboard";
 import Conexao from "@/pages/Conexao";
 import Contatos from "@/pages/Contatos";
 import Grupos from "@/pages/Grupos";
+import Campanhas from "@/pages/Campanhas";
 import NovaCampanha from "@/pages/NovaCampanha";
 import CampanhaExecucao from "@/pages/CampanhaExecucao";
 import Agendamentos from "@/pages/Agendamentos";
@@ -33,7 +34,7 @@ const App = () => (
             <Route path="/conexao" element={<Conexao />} />
             <Route path="/contatos" element={<Contatos />} />
             <Route path="/grupos" element={<Grupos />} />
-            <Route path="/campanhas" element={<PlaceholderPage title="Campanhas" />} />
+            <Route path="/campanhas" element={<Campanhas />} />
             <Route path="/campanhas/nova" element={<NovaCampanha />} />
             <Route path="/campanhas/:id" element={<CampanhaExecucao />} />
             <Route path="/templates" element={<Templates />} />
