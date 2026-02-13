@@ -14,6 +14,7 @@ import Agendamentos from "@/pages/Agendamentos";
 import Blacklist from "@/pages/Blacklist";
 import Relatorios from "@/pages/Relatorios";
 import Configuracoes from "@/pages/Configuracoes";
+import Templates from "@/pages/Templates";
 import PlaceholderPage from "@/pages/PlaceholderPage";
 import NotFound from "./pages/NotFound";
 
@@ -35,7 +36,7 @@ const App = () => (
             <Route path="/campanhas" element={<PlaceholderPage title="Campanhas" />} />
             <Route path="/campanhas/nova" element={<NovaCampanha />} />
             <Route path="/campanhas/:id" element={<CampanhaExecucao />} />
-            <Route path="/templates" element={<PlaceholderPage title="Templates" />} />
+            <Route path="/templates" element={<Templates />} />
             <Route path="/agendamentos" element={<Agendamentos />} />
             <Route path="/blacklist" element={<Blacklist />} />
             <Route path="/relatorios" element={<Relatorios />} />
