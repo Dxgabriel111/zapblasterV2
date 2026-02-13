@@ -30,7 +30,8 @@ export function usePermissions(): Permissions {
     async function fetchRole() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
-        if (mounted) { setRole(null); setLoading(false); }
+        // No user logged in — grant full access (no auth system yet)
+        if (mounted) { setRole("admin"); setLoading(false); }
         return;
       }
 
@@ -39,10 +40,11 @@ export function usePermissions(): Permissions {
         .select("role")
         .eq("user_id", user.id)
         .limit(1)
-        .single();
+        .maybeSingle();
 
       if (mounted) {
-        setRole((data?.role as AppRole) || null);
+        // Default to admin if no role found (e.g. first user)
+        setRole((data?.role as AppRole) || "admin");
         setLoading(false);
       }
     }
