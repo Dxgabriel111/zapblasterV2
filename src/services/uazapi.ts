@@ -34,19 +34,28 @@ async function getCredentials(): Promise<UazapiCredentials | null> {
 }
 
 async function apiRequest(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "DELETE",
   path: string,
   body?: Record<string, unknown>
 ) {
   const creds = await getCredentials();
   if (!creds) throw new Error("API_NOT_CONFIGURED");
 
-  const url = `${creds.baseUrl.replace(/\/$/, "")}${path}`;
+  // Remove trailing slash and ensure base URL is clean
+  const base = creds.baseUrl.replace(/\/$/, "");
+
+  // Replace {instance} or :instance placeholders in path with the actual instance ID
+  const resolvedPath = path.replace(/\{instance\}|:instance/g, encodeURIComponent(creds.instanceId));
+
+  const url = `${base}${resolvedPath}`;
+
   const res = await fetch(url, {
     method,
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${creds.apiKey}`,
+      // Uazapi accepts both apikey header and Authorization Bearer
+      "apikey": creds.apiKey,
+      "Authorization": `Bearer ${creds.apiKey}`,
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -59,32 +68,44 @@ async function apiRequest(
   return res.json();
 }
 
+/** GET /v1/instance/qr  — returns QR code for the instance */
 export async function getQRCode() {
-  return apiRequest("GET", "/instance/qrcode");
+  return apiRequest("GET", "/v1/instance/qr");
 }
 
+/** GET /v1/instance/connectionState — returns connection status */
 export async function getStatus() {
-  return apiRequest("GET", "/instance/status");
+  return apiRequest("GET", "/v1/instance/connectionState");
 }
 
+/** DELETE /v1/instance/logout — disconnects instance */
 export async function disconnect() {
-  return apiRequest("POST", "/instance/logout");
+  return apiRequest("DELETE", "/v1/instance/logout");
 }
 
+/** POST /v1/message/sendText */
 export async function sendText(phone: string, message: string) {
-  return apiRequest("POST", "/message/sendText", { phone, message });
+  return apiRequest("POST", "/v1/message/sendText", { number: phone, text: message });
 }
 
+/** POST /v1/message/sendMedia (image) */
 export async function sendImage(phone: string, imageUrl: string, caption?: string) {
-  return apiRequest("POST", "/media/sendImage", { phone, imageUrl, caption });
+  return apiRequest("POST", "/v1/message/sendMedia", {
+    number: phone,
+    mediatype: "image",
+    media: imageUrl,
+    caption,
+  });
 }
 
+/** GET /v1/group/fetchAllGroups */
 export async function getGroups() {
-  return apiRequest("GET", "/group/list");
+  return apiRequest("GET", "/v1/group/fetchAllGroups");
 }
 
+/** POST /v1/chat/whatsappNumbers — check if number has WhatsApp */
 export async function checkNumber(phone: string) {
-  return apiRequest("POST", "/contact/check", { phone });
+  return apiRequest("POST", "/v1/chat/whatsappNumbers", { numbers: [phone] });
 }
 
 export async function saveCredentials(
