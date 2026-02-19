@@ -41,19 +41,15 @@ async function apiRequest(
   const creds = await getCredentials();
   if (!creds) throw new Error("API_NOT_CONFIGURED");
 
-  // Remove trailing slash and ensure base URL is clean
   const base = creds.baseUrl.replace(/\/$/, "");
-
-  // Replace {instance} or :instance placeholders in path with the actual instance ID
-  const resolvedPath = path.replace(/\{instance\}|:instance/g, encodeURIComponent(creds.instanceId));
-
+  // Replace {instanceId} placeholder with actual value
+  const resolvedPath = path.replace(/\{instanceId\}/g, encodeURIComponent(creds.instanceId));
   const url = `${base}${resolvedPath}`;
 
   const res = await fetch(url, {
     method,
     headers: {
       "Content-Type": "application/json",
-      // Uazapi accepts both apikey header and Authorization Bearer
       "apikey": creds.apiKey,
       "Authorization": `Bearer ${creds.apiKey}`,
     },
@@ -68,29 +64,46 @@ async function apiRequest(
   return res.json();
 }
 
-/** GET /v1/instance/qr  — returns QR code for the instance */
+/**
+ * GET /instance/qr/{instanceId}
+ * Returns QR code for connection
+ */
 export async function getQRCode() {
-  return apiRequest("GET", "/v1/instance/qr");
+  const creds = await getCredentials();
+  if (!creds) throw new Error("API_NOT_CONFIGURED");
+  if (!creds.instanceId) throw new Error("INSTANCE_ID_REQUIRED");
+  return apiRequest("GET", `/instance/qr/${encodeURIComponent(creds.instanceId)}`);
 }
 
-/** GET /v1/instance/connectionState — returns connection status */
+/**
+ * GET /instance/connectionState/{instanceId}
+ * Returns current connection state
+ */
 export async function getStatus() {
-  return apiRequest("GET", "/v1/instance/connectionState");
+  const creds = await getCredentials();
+  if (!creds) throw new Error("API_NOT_CONFIGURED");
+  if (!creds.instanceId) throw new Error("INSTANCE_ID_REQUIRED");
+  return apiRequest("GET", `/instance/connectionState/${encodeURIComponent(creds.instanceId)}`);
 }
 
-/** DELETE /v1/instance/logout — disconnects instance */
+/**
+ * DELETE /instance/logout/{instanceId}
+ */
 export async function disconnect() {
-  return apiRequest("DELETE", "/v1/instance/logout");
+  const creds = await getCredentials();
+  if (!creds) throw new Error("API_NOT_CONFIGURED");
+  if (!creds.instanceId) throw new Error("INSTANCE_ID_REQUIRED");
+  return apiRequest("DELETE", `/instance/logout/${encodeURIComponent(creds.instanceId)}`);
 }
 
-/** POST /v1/message/sendText */
+/** POST /message/sendText */
 export async function sendText(phone: string, message: string) {
-  return apiRequest("POST", "/v1/message/sendText", { number: phone, text: message });
+  return apiRequest("POST", "/message/sendText", { number: phone, text: message });
 }
 
-/** POST /v1/message/sendMedia (image) */
+/** POST /message/sendMedia (image) */
 export async function sendImage(phone: string, imageUrl: string, caption?: string) {
-  return apiRequest("POST", "/v1/message/sendMedia", {
+  return apiRequest("POST", "/message/sendMedia", {
     number: phone,
     mediatype: "image",
     media: imageUrl,
@@ -98,14 +111,14 @@ export async function sendImage(phone: string, imageUrl: string, caption?: strin
   });
 }
 
-/** GET /v1/group/fetchAllGroups */
+/** GET /group/fetchAllGroups */
 export async function getGroups() {
-  return apiRequest("GET", "/v1/group/fetchAllGroups");
+  return apiRequest("GET", "/group/fetchAllGroups");
 }
 
-/** POST /v1/chat/whatsappNumbers — check if number has WhatsApp */
+/** POST /chat/whatsappNumbers */
 export async function checkNumber(phone: string) {
-  return apiRequest("POST", "/v1/chat/whatsappNumbers", { numbers: [phone] });
+  return apiRequest("POST", "/chat/whatsappNumbers", { numbers: [phone] });
 }
 
 export async function saveCredentials(
