@@ -131,7 +131,11 @@ export default function Conexao() {
 
   const handleConnect = useCallback(async () => {
     if (!baseUrl || !apiKey) {
-      toast({ title: "Configure a API", description: "Preencha as configurações da API Uazapi antes de conectar.", variant: "destructive" });
+      toast({ title: "Configure a API", description: "Preencha a URL Base e a API Key antes de conectar.", variant: "destructive" });
+      return;
+    }
+    if (!instanceId) {
+      toast({ title: "Instance ID obrigatório", description: "Preencha o Instance ID nas configurações abaixo. Você encontra esse valor no painel da Uazapi.", variant: "destructive" });
       return;
     }
     setLoading(true);
@@ -150,6 +154,8 @@ export default function Conexao() {
       const msg = err instanceof Error ? err.message : "Erro desconhecido";
       if (msg === "API_NOT_CONFIGURED") {
         toast({ title: "API não configurada", description: "Salve as configurações da API abaixo primeiro.", variant: "destructive" });
+      } else if (msg === "INSTANCE_ID_REQUIRED") {
+        toast({ title: "Instance ID obrigatório", description: "Preencha o Instance ID nas configurações abaixo.", variant: "destructive" });
       } else {
         toast({ title: "Erro ao conectar", description: msg, variant: "destructive" });
       }
