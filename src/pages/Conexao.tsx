@@ -73,10 +73,11 @@ export default function Conexao() {
 
         if (ws.uazapi_base_url && ws.uazapi_api_key) {
           try {
-            const status = await uazapi.getStatus();
-            if (status?.connected || status?.status === "CONNECTED") {
+      const status = await uazapi.getStatus();
+            // Uazapi v1 returns { state: "open" } when connected
+            if (status?.state === "open" || status?.connected || status?.status === "CONNECTED") {
               setState("connected");
-              setConnectedNumber(status.phone || status.number || "");
+              setConnectedNumber(status.phone || status.number || status?.instance?.owner || "");
               setLastCheck(new Date());
             }
           } catch {
@@ -113,9 +114,9 @@ export default function Conexao() {
     const interval = setInterval(async () => {
       try {
         const status = await uazapi.getStatus();
-        if (status?.connected || status?.status === "CONNECTED") {
+        if (status?.state === "open" || status?.connected || status?.status === "CONNECTED") {
           setState("connected");
-          setConnectedNumber(status.phone || status.number || "");
+          setConnectedNumber(status.phone || status.number || status?.instance?.owner || "");
           setLastCheck(new Date());
           if (workspaceId) {
             await supabase.from("workspaces").update({ connection_status: "connected" }).eq("id", workspaceId);
@@ -136,7 +137,8 @@ export default function Conexao() {
     setLoading(true);
     try {
       const res = await uazapi.getQRCode();
-      const qr = res?.qrcode || res?.qr || res?.data?.qrcode || res?.data?.qr;
+      // Uazapi v1: response may be { base64: "data:image/png;base64,..." } or { qr: "..." }
+      const qr = res?.base64 || res?.qrcode || res?.qr || res?.data?.base64 || res?.data?.qrcode || res?.data?.qr;
       if (qr) {
         setQrCode(qr);
         setState("scanning");
