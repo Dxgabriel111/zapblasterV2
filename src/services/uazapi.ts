@@ -41,24 +41,36 @@ async function apiRequest(
   const creds = await getCredentials();
   if (!creds) throw new Error("API_NOT_CONFIGURED");
 
-  const base = creds.baseUrl.replace(/\/$/, "");
-  // Replace {instanceId} placeholder with actual value
-  const resolvedPath = path.replace(/\{instanceId\}/g, encodeURIComponent(creds.instanceId));
-  const url = `${base}${resolvedPath}`;
+  // Ensure base URL has https:// protocol
+  let base = creds.baseUrl.replace(/\/$/, "");
+  if (!base.startsWith("http://") && !base.startsWith("https://")) {
+    base = `https://${base}`;
+  }
+
+  const url = `${base}${path}`;
 
   const res = await fetch(url, {
     method,
     headers: {
       "Content-Type": "application/json",
-      "apikey": creds.apiKey,
-      "Authorization": `Bearer ${creds.apiKey}`,
+      // Uazapi v2 uses 'token' header for instance endpoints
+      "token": creds.apiKey,
     },
     body: body ? JSON.stringify(body) : undefined,
   });
 
+  // Handle non-JSON responses (HTML error pages)
+  const contentType = res.headers.get("content-type") || "";
   if (!res.ok) {
+    if (contentType.includes("text/html")) {
+      throw new Error(`Uazapi error ${res.status}: endpoint não encontrado. Verifique a URL base e o Instance ID.`);
+    }
     const text = await res.text();
     throw new Error(`Uazapi error ${res.status}: ${text}`);
+  }
+
+  if (contentType.includes("text/html")) {
+    throw new Error("A API retornou HTML em vez de JSON. Verifique a URL base configurada.");
   }
 
   return res.json();

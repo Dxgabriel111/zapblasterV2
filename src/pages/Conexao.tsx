@@ -321,10 +321,13 @@ export default function Conexao() {
             <Label htmlFor="base-url">URL Base da API</Label>
             <Input
               id="base-url"
-              placeholder="https://api.uazapi.com/v1"
+              placeholder="free.uazapi.com"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
             />
+            <p className="text-xs text-muted-foreground">
+              Ex: <span className="font-mono">free.uazapi.com</span> ou <span className="font-mono">https://seu-servidor.uazapi.com</span>
+            </p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="api-key">API Key</Label>
@@ -347,13 +350,16 @@ export default function Conexao() {
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="instance-id">Instance ID</Label>
+            <Label htmlFor="instance-id">Instance ID (Token da Instância)</Label>
             <Input
               id="instance-id"
-              placeholder="ID da instância"
+              placeholder="Ex: YYlfFR"
               value={instanceId}
               onChange={(e) => setInstanceId(e.target.value)}
             />
+            <p className="text-xs text-muted-foreground">
+              Encontre em <span className="font-mono">free.uazapi.com</span> → sua instância → Token
+            </p>
           </div>
           <Button onClick={handleSaveConfig} disabled={savingConfig} className="w-full">
             {savingConfig ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
