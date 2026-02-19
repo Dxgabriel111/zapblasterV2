@@ -375,6 +375,7 @@ export type Database = {
           uazapi_api_key: string | null
           uazapi_base_url: string | null
           uazapi_instance_id: string | null
+          uazapi_instance_token: string | null
         }
         Insert: {
           connection_status?: string
@@ -384,6 +385,7 @@ export type Database = {
           uazapi_api_key?: string | null
           uazapi_base_url?: string | null
           uazapi_instance_id?: string | null
+          uazapi_instance_token?: string | null
         }
         Update: {
           connection_status?: string
@@ -393,6 +395,7 @@ export type Database = {
           uazapi_api_key?: string | null
           uazapi_base_url?: string | null
           uazapi_instance_id?: string | null
+          uazapi_instance_token?: string | null
         }
         Relationships: []
       }

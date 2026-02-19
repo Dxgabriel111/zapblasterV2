@@ -48,37 +48,45 @@ async function apiRequest(
   }
 
   const url = `${base}${path}`;
+  console.log(`[Uazapi] ${method} ${url}`, { instanceId: creds.instanceId });
 
   const res = await fetch(url, {
     method,
     headers: {
       "Content-Type": "application/json",
-      // Uazapi v2 uses 'token' header for instance endpoints
+      // Uazapi v2: instance token in 'token' header
       "token": creds.apiKey,
+      // Also send as common alternatives
+      "apikey": creds.apiKey,
+      "Authorization": `Bearer ${creds.apiKey}`,
     },
     body: body ? JSON.stringify(body) : undefined,
   });
 
-  // Handle non-JSON responses (HTML error pages)
-  const contentType = res.headers.get("content-type") || "";
+  const responseText = await res.text();
+  console.log(`[Uazapi] Response ${res.status}:`, responseText.substring(0, 500));
+
   if (!res.ok) {
-    if (contentType.includes("text/html")) {
-      throw new Error(`Uazapi error ${res.status}: endpoint não encontrado. Verifique a URL base e o Instance ID.`);
+    if (responseText.trim().startsWith("<")) {
+      throw new Error(`Erro ${res.status}: servidor retornou HTML. Verifique a URL Base.`);
     }
-    const text = await res.text();
-    throw new Error(`Uazapi error ${res.status}: ${text}`);
+    throw new Error(`Uazapi error ${res.status}: ${responseText}`);
   }
 
-  if (contentType.includes("text/html")) {
-    throw new Error("A API retornou HTML em vez de JSON. Verifique a URL base configurada.");
+  if (responseText.trim().startsWith("<")) {
+    throw new Error("A API retornou HTML. Verifique a URL Base configurada.");
   }
 
-  return res.json();
+  try {
+    return JSON.parse(responseText);
+  } catch {
+    throw new Error(`Resposta inválida: ${responseText.substring(0, 100)}`);
+  }
 }
 
 /**
- * GET /instance/qr/{instanceId}
- * Returns QR code for connection
+ * Uazapi v2: GET /instance/connectionState/{instanceName}
+ * Header: token = instance token
  */
 export async function getQRCode() {
   const creds = await getCredentials();
@@ -87,10 +95,6 @@ export async function getQRCode() {
   return apiRequest("GET", `/instance/qr/${encodeURIComponent(creds.instanceId)}`);
 }
 
-/**
- * GET /instance/connectionState/{instanceId}
- * Returns current connection state
- */
 export async function getStatus() {
   const creds = await getCredentials();
   if (!creds) throw new Error("API_NOT_CONFIGURED");
@@ -98,9 +102,6 @@ export async function getStatus() {
   return apiRequest("GET", `/instance/connectionState/${encodeURIComponent(creds.instanceId)}`);
 }
 
-/**
- * DELETE /instance/logout/{instanceId}
- */
 export async function disconnect() {
   const creds = await getCredentials();
   if (!creds) throw new Error("API_NOT_CONFIGURED");
@@ -108,12 +109,10 @@ export async function disconnect() {
   return apiRequest("DELETE", `/instance/logout/${encodeURIComponent(creds.instanceId)}`);
 }
 
-/** POST /message/sendText */
 export async function sendText(phone: string, message: string) {
   return apiRequest("POST", "/message/sendText", { number: phone, text: message });
 }
 
-/** POST /message/sendMedia (image) */
 export async function sendImage(phone: string, imageUrl: string, caption?: string) {
   return apiRequest("POST", "/message/sendMedia", {
     number: phone,
@@ -123,12 +122,10 @@ export async function sendImage(phone: string, imageUrl: string, caption?: strin
   });
 }
 
-/** GET /group/fetchAllGroups */
 export async function getGroups() {
   return apiRequest("GET", "/group/fetchAllGroups");
 }
 
-/** POST /chat/whatsappNumbers */
 export async function checkNumber(phone: string) {
   return apiRequest("POST", "/chat/whatsappNumbers", { numbers: [phone] });
 }
