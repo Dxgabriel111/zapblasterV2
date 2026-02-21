@@ -1,6 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import * as uazapi from "@/services/uazapi";
 
 export interface DispatchLogEntry {
   id: string;
@@ -19,34 +18,33 @@ export interface DispatchStats {
   total: number;
 }
 
-interface CampaignData {
-  id: string;
-  message_text: string | null;
-  image_url: string | null;
-  message_type: string | null;
-  delay_min: number;
-  delay_max: number;
-  status: string;
-}
-
 export function useDispatchEngine(campaignId: string | undefined) {
-  const [running, setRunning] = useState(false);
   const [currentPhone, setCurrentPhone] = useState("");
-  const [countdown, setCountdown] = useState(0);
   const [logs, setLogs] = useState<DispatchLogEntry[]>([]);
   const [stats, setStats] = useState<DispatchStats>({ sent: 0, delivered: 0, failed: 0, pending: 0, total: 0 });
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [campaignStatus, setCampaignStatus] = useState("draft");
 
-  const pauseRef = useRef(false);
-  const cancelRef = useRef(false);
-  const runningRef = useRef(false);
+  // Map from dispatch.id → { phone, name } — pre-loaded to enrich real-time log entries
+  const contactMapRef = useRef<Map<string, { phone: string; name: string }>>(new Map());
   const elapsedRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const running = campaignStatus === "running";
+
+  // Elapsed timer — driven by campaignStatus
+  useEffect(() => {
+    if (running) {
+      elapsedRef.current = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
+    } else {
+      if (elapsedRef.current) clearInterval(elapsedRef.current);
+    }
+    return () => { if (elapsedRef.current) clearInterval(elapsedRef.current); };
+  }, [running]);
 
   const addLog = useCallback((entry: DispatchLogEntry) => {
     setLogs((prev) => {
-      const next = [entry, ...prev];
-      return next.slice(0, 100);
+      const filtered = prev.filter((l) => l.id !== entry.id);
+      return [entry, ...filtered].slice(0, 100);
     });
   }, []);
 
@@ -61,15 +59,82 @@ export function useDispatchEngine(campaignId: string | undefined) {
     const s: DispatchStats = { sent: 0, delivered: 0, failed: 0, pending: 0, total: data.length };
     data.forEach((d) => {
       if (d.status === "sent" || d.status === "sending") s.sent++;
-      else if (d.status === "delivered") s.delivered++;
-      else if (d.status === "read") s.delivered++;
+      else if (d.status === "delivered" || d.status === "read") s.delivered++;
       else if (d.status === "failed") s.failed++;
       else if (d.status === "pending") s.pending++;
     });
     setStats(s);
   }, [campaignId]);
 
-  // Subscribe to realtime dispatch changes
+  // Load existing sent/failed dispatches into the log from DB (fallback for missed real-time events)
+  const loadLogs = useCallback(async () => {
+    if (!campaignId) return;
+    const { data } = await supabase
+      .from("dispatches")
+      .select("id, status, error_message, sent_at, contacts(phone, name)")
+      .eq("campaign_id", campaignId)
+      .in("status", ["sent", "failed", "sending"])
+      .order("sent_at", { ascending: false, nullsFirst: false })
+      .limit(100);
+
+    if (!data) return;
+    data.forEach((d) => {
+      const c = d.contacts as { phone: string; name: string | null } | null;
+      if (c) {
+        // Also update the contact map while we're at it
+        contactMapRef.current.set(d.id, { phone: c.phone, name: c.name || "" });
+        addLog({
+          id: d.id,
+          timestamp: d.sent_at ? new Date(d.sent_at) : new Date(),
+          phone: c.phone,
+          contactName: c.name || "",
+          status: d.status as "sent" | "failed" | "sending",
+          error: d.error_message || undefined,
+        });
+      }
+    });
+  }, [campaignId, addLog]);
+
+  // Load logs on mount + pre-populate contact map
+  useEffect(() => {
+    if (!campaignId) return;
+    // Load all dispatches for contact map
+    supabase
+      .from("dispatches")
+      .select("id, contacts(phone, name)")
+      .eq("campaign_id", campaignId)
+      .then(({ data }) => {
+        if (!data) return;
+        data.forEach((d) => {
+          const c = d.contacts as { phone: string; name: string | null } | null;
+          if (c) contactMapRef.current.set(d.id, { phone: c.phone, name: c.name || "" });
+        });
+      });
+    // Load existing completed dispatches into log
+    loadLogs();
+  }, [campaignId, loadLogs]);
+
+  // Poll logs + campaign status while running (every 5s) as fallback if real-time events are missed
+  useEffect(() => {
+    if (!running || !campaignId) return;
+    const interval = setInterval(async () => {
+      loadLogs();
+      refreshStats();
+      // Check if campaign status changed server-side (e.g., completed by Edge Function)
+      const { data } = await supabase
+        .from("campaigns")
+        .select("status")
+        .eq("id", campaignId)
+        .maybeSingle();
+      if (data && data.status !== "running") {
+        setCampaignStatus(data.status);
+        setCurrentPhone("");
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [running, campaignId, loadLogs, refreshStats]);
+
+  // Real-time: dispatch updates → stats + log
   useEffect(() => {
     if (!campaignId) return;
     refreshStats();
@@ -79,223 +144,104 @@ export function useDispatchEngine(campaignId: string | undefined) {
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "dispatches", filter: `campaign_id=eq.${campaignId}` },
-        () => { refreshStats(); }
+        (payload) => {
+          refreshStats();
+          const row = payload.new as { id: string; status: string; error_message?: string | null };
+          const contact = contactMapRef.current.get(row.id) ?? { phone: "—", name: "" };
+
+          if (row.status === "sending") setCurrentPhone(contact.phone);
+
+          if (["sent", "failed", "sending"].includes(row.status)) {
+            addLog({
+              id: row.id,
+              timestamp: new Date(),
+              phone: contact.phone,
+              contactName: contact.name,
+              status: row.status as "sent" | "failed" | "sending",
+              error: row.error_message || undefined,
+            });
+          }
+        }
       )
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [campaignId, refreshStats]);
+  }, [campaignId, refreshStats, addLog]);
 
-  // Elapsed timer
+  // Real-time: campaign status changes
   useEffect(() => {
-    if (running) {
-      elapsedRef.current = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
-    } else if (elapsedRef.current) {
-      clearInterval(elapsedRef.current);
-    }
-    return () => { if (elapsedRef.current) clearInterval(elapsedRef.current); };
-  }, [running]);
-
-  const sleep = (ms: number) => new Promise<void>((resolve) => {
-    const interval = 1000;
-    let remaining = ms;
-    const tick = () => {
-      if (remaining <= 0 || pauseRef.current || cancelRef.current) {
-        setCountdown(0);
-        resolve();
-        return;
-      }
-      setCountdown(Math.ceil(remaining / 1000));
-      remaining -= interval;
-      setTimeout(tick, interval);
-    };
-    tick();
-  });
-
-  const startEngine = useCallback(async () => {
-    if (!campaignId || runningRef.current) return;
-
-    runningRef.current = true;
-    pauseRef.current = false;
-    cancelRef.current = false;
-    setRunning(true);
-    setCampaignStatus("running");
-
-    await supabase.from("campaigns").update({ status: "running", started_at: new Date().toISOString() }).eq("id", campaignId);
-
-    // Get campaign data
-    const { data: campaign } = await supabase
-      .from("campaigns")
-      .select("id, message_text, image_url, message_type, delay_min, delay_max, status")
-      .eq("id", campaignId)
-      .single();
-
-    if (!campaign) { runningRef.current = false; setRunning(false); return; }
-
-    // Process loop
-    while (true) {
-      if (cancelRef.current) break;
-      if (pauseRef.current) {
-        runningRef.current = false;
-        setRunning(false);
-        return;
-      }
-
-      // Get next pending dispatch with contact info
-      const { data: dispatches } = await supabase
-        .from("dispatches")
-        .select("id, contact_id, attempts, contacts(phone, name, custom_fields)")
-        .eq("campaign_id", campaignId)
-        .eq("status", "pending")
-        .order("id")
-        .limit(1);
-
-      if (!dispatches || dispatches.length === 0) break;
-
-      const dispatch = dispatches[0];
-      const contact = dispatch.contacts as unknown as { phone: string; name: string | null; custom_fields: Record<string, string> | null } | null;
-
-      if (!contact) {
-        await supabase.from("dispatches").update({ status: "failed", error_message: "Contato não encontrado" }).eq("id", dispatch.id);
-        continue;
-      }
-
-      // Check blacklist before sending
-      const { data: blacklisted } = await supabase
-        .from("blacklist")
-        .select("id")
-        .eq("phone", contact.phone)
-        .limit(1);
-
-      if (blacklisted && blacklisted.length > 0) {
-        await supabase.from("dispatches").update({ status: "failed", error_message: "Número na blacklist" }).eq("id", dispatch.id);
-        addLog({ id: dispatch.id, timestamp: new Date(), phone: contact.phone, contactName: contact.name || "", status: "failed", error: "Blacklist" });
-        await refreshStats();
-        continue;
-      }
-
-      // Update to sending
-      await supabase.from("dispatches").update({ status: "sending" }).eq("id", dispatch.id);
-      setCurrentPhone(contact.phone);
-
-      addLog({
-        id: dispatch.id,
-        timestamp: new Date(),
-        phone: contact.phone,
-        contactName: contact.name || "",
-        status: "sending",
-      });
-
-      // Prepare message with variable substitution
-      let text = campaign.message_text || "";
-      text = text
-        .replace(/\{nome\}/g, contact.name || "")
-        .replace(/\{phone\}/g, contact.phone)
-        .replace(/\{empresa\}/g, contact.custom_fields?.empresa || "")
-        .replace(/\{cidade\}/g, contact.custom_fields?.cidade || "");
-
-      try {
-        const msgType = campaign.message_type || "text";
-        if (msgType === "text") {
-          await uazapi.sendText(contact.phone, text);
-        } else if (msgType === "image") {
-          await uazapi.sendImage(contact.phone, campaign.image_url || "", text);
-        } else {
-          // text_and_image
-          await uazapi.sendImage(contact.phone, campaign.image_url || "", text);
+    if (!campaignId) return;
+    const channel = supabase
+      .channel(`campaign-status-${campaignId}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "campaigns", filter: `id=eq.${campaignId}` },
+        (payload) => {
+          const row = payload.new as { status: string };
+          setCampaignStatus(row.status);
+          if (row.status !== "running") setCurrentPhone("");
         }
+      )
+      .subscribe();
 
-        await supabase.from("dispatches").update({
-          status: "sent",
-          sent_at: new Date().toISOString(),
-          attempts: (dispatch.attempts || 0) + 1,
-        }).eq("id", dispatch.id);
-
-        addLog({
-          id: dispatch.id,
-          timestamp: new Date(),
-          phone: contact.phone,
-          contactName: contact.name || "",
-          status: "sent",
-        });
-      } catch (err: unknown) {
-        const errorMsg = err instanceof Error ? err.message : "Erro desconhecido";
-        const newAttempts = (dispatch.attempts || 0) + 1;
-
-        if (newAttempts >= 3) {
-          await supabase.from("dispatches").update({
-            status: "failed",
-            error_message: errorMsg,
-            attempts: newAttempts,
-          }).eq("id", dispatch.id);
-        } else {
-          await supabase.from("dispatches").update({
-            status: "pending",
-            error_message: errorMsg,
-            attempts: newAttempts,
-          }).eq("id", dispatch.id);
-        }
-
-        addLog({
-          id: dispatch.id,
-          timestamp: new Date(),
-          phone: contact.phone,
-          contactName: contact.name || "",
-          status: "failed",
-          error: errorMsg,
-        });
-      }
-
-      await refreshStats();
-
-      // Random delay
-      if (!cancelRef.current && !pauseRef.current) {
-        const delayMs = (campaign.delay_min + Math.random() * (campaign.delay_max - campaign.delay_min)) * 1000;
-        await sleep(delayMs);
-      }
-    }
-
-    // Done
-    if (cancelRef.current) {
-      await supabase.from("dispatches").update({ status: "failed", error_message: "Cancelado" }).eq("campaign_id", campaignId).eq("status", "pending");
-      await supabase.from("campaigns").update({ status: "cancelled" }).eq("id", campaignId);
-      setCampaignStatus("cancelled");
-    } else {
-      await supabase.from("campaigns").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", campaignId);
-      setCampaignStatus("completed");
-    }
-
-    setCurrentPhone("");
-    setCountdown(0);
-    runningRef.current = false;
-    setRunning(false);
-    await refreshStats();
-  }, [campaignId, addLog, refreshStats]);
-
-  const pause = useCallback(async () => {
-    pauseRef.current = true;
-    if (campaignId) {
-      await supabase.from("campaigns").update({ status: "paused" }).eq("id", campaignId);
-    }
-    setCampaignStatus("paused");
-    setRunning(false);
-    runningRef.current = false;
+    return () => { supabase.removeChannel(channel); };
   }, [campaignId]);
 
-  const resume = useCallback(() => {
-    startEngine();
-  }, [startEngine]);
-
-  const cancel = useCallback(() => {
-    cancelRef.current = true;
+  // Invoke the Edge Function (fire-and-forget — processing runs server-side)
+  const invokeEdgeFunction = useCallback((id: string) => {
+    supabase.functions
+      .invoke("process-campaign", { body: { campaignId: id } })
+      .catch((err) => console.error("[dispatch] Edge Function error:", err));
   }, []);
+
+  // Start: update DB to running, invoke Edge Function
+  const startEngine = useCallback(async () => {
+    if (!campaignId) return;
+    await supabase
+      .from("campaigns")
+      .update({ status: "running", started_at: new Date().toISOString() })
+      .eq("id", campaignId);
+    setCampaignStatus("running");
+    invokeEdgeFunction(campaignId);
+  }, [campaignId, invokeEdgeFunction]);
+
+  // Pause: update DB — the Edge Function detects this on next iteration and stops
+  const pause = useCallback(async () => {
+    if (!campaignId) return;
+    await supabase.from("campaigns").update({ status: "paused" }).eq("id", campaignId);
+    setCampaignStatus("paused");
+    setCurrentPhone("");
+  }, [campaignId]);
+
+  // Resume: update DB back to running, invoke Edge Function again
+  const resume = useCallback(async () => {
+    if (!campaignId) return;
+    await supabase.from("campaigns").update({ status: "running" }).eq("id", campaignId);
+    setCampaignStatus("running");
+    invokeEdgeFunction(campaignId);
+  }, [campaignId, invokeEdgeFunction]);
+
+  // Cancel: update DB + mark all pending/sending dispatches as failed
+  const cancel = useCallback(async () => {
+    if (!campaignId) return;
+    await supabase.from("campaigns").update({ status: "cancelled" }).eq("id", campaignId);
+    await supabase
+      .from("dispatches")
+      .update({ status: "failed", error_message: "Cancelado" })
+      .eq("campaign_id", campaignId)
+      .in("status", ["pending", "sending"]);
+    setCampaignStatus("cancelled");
+    setCurrentPhone("");
+    await refreshStats();
+    await loadLogs();
+  }, [campaignId, refreshStats, loadLogs]);
 
   return {
     running,
     campaignStatus,
     setCampaignStatus,
     currentPhone,
-    countdown,
+    countdown: 0, // tracked server-side; not exposed to frontend
     logs,
     stats,
     elapsedSeconds,

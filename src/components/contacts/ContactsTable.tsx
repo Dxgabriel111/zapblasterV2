@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import {
-  Search, Filter, Trash2, Download, PhoneCall, Pencil, Loader2,
-  CheckCircle2, XCircle, HelpCircle, ChevronLeft, ChevronRight,
+  Search, Filter, Trash2, Download, Pencil, Loader2,
+  CheckCircle2, XCircle, HelpCircle, ChevronLeft, ChevronRight, ListPlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,6 @@ import {
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
-import * as uazapi from "@/services/uazapi";
 
 interface Contact {
   id: string;
@@ -30,16 +29,18 @@ interface Contact {
   source: string | null;
   custom_fields: Record<string, unknown> | null;
   created_at: string;
+  deleted_at: string | null;
 }
 
 interface ContactsTableProps {
   workspaceId: string | null;
   refreshKey: number;
+  onListCreated?: () => void;
 }
 
 const PAGE_SIZE = 50;
 
-export default function ContactsTable({ workspaceId, refreshKey }: ContactsTableProps) {
+export default function ContactsTable({ workspaceId, refreshKey, onListCreated }: ContactsTableProps) {
   const { toast } = useToast();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [total, setTotal] = useState(0);
@@ -48,7 +49,6 @@ export default function ContactsTable({ workspaceId, refreshKey }: ContactsTable
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [verifying, setVerifying] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   // Edit modal
@@ -56,6 +56,11 @@ export default function ContactsTable({ workspaceId, refreshKey }: ContactsTable
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Create list modal
+  const [createListModal, setCreateListModal] = useState(false);
+  const [listName, setListName] = useState("");
+  const [creatingList, setCreatingList] = useState(false);
 
   const fetchContacts = useCallback(async () => {
     if (!workspaceId) { setLoading(false); return; }
@@ -65,6 +70,7 @@ export default function ContactsTable({ workspaceId, refreshKey }: ContactsTable
       .from("contacts")
       .select("*", { count: "exact" })
       .eq("workspace_id", workspaceId)
+      .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
 
@@ -106,31 +112,13 @@ export default function ContactsTable({ workspaceId, refreshKey }: ContactsTable
     setSelected(next);
   };
 
-  const handleVerify = useCallback(async () => {
-    if (selected.size === 0) return;
-    setVerifying(true);
-    let checked = 0;
-    for (const id of selected) {
-      const contact = contacts.find((c) => c.id === id);
-      if (!contact) continue;
-      try {
-        const res = await uazapi.checkNumber(contact.phone);
-        const hasWa = res?.exists ?? res?.numberExists ?? res?.result ?? null;
-        await supabase.from("contacts").update({ has_whatsapp: !!hasWa }).eq("id", id);
-        checked++;
-      } catch {
-        // skip
-      }
-    }
-    toast({ title: "Verificação concluída", description: `${checked} contatos verificados.` });
-    setVerifying(false);
-    fetchContacts();
-  }, [selected, contacts, toast, fetchContacts]);
-
   const handleDeleteSelected = useCallback(async () => {
     if (selected.size === 0) return;
     setDeleting(true);
-    const { error } = await supabase.from("contacts").delete().in("id", Array.from(selected));
+    const { error } = await supabase
+      .from("contacts")
+      .update({ deleted_at: new Date().toISOString() })
+      .in("id", Array.from(selected));
     if (error) {
       toast({ title: "Erro", description: error.message, variant: "destructive" });
     } else {
@@ -158,7 +146,10 @@ export default function ContactsTable({ workspaceId, refreshKey }: ContactsTable
   }, [contacts]);
 
   const handleDeleteSingle = useCallback(async (id: string) => {
-    const { error } = await supabase.from("contacts").delete().eq("id", id);
+    const { error } = await supabase
+      .from("contacts")
+      .update({ deleted_at: new Date().toISOString() })
+      .eq("id", id);
     if (error) {
       toast({ title: "Erro", description: error.message, variant: "destructive" });
     } else {
@@ -179,6 +170,33 @@ export default function ContactsTable({ workspaceId, refreshKey }: ContactsTable
     }
     setSaving(false);
   }, [editContact, editName, editPhone, toast, fetchContacts]);
+
+  const handleCreateList = useCallback(async () => {
+    if (!workspaceId || !listName.trim()) return;
+    setCreatingList(true);
+    const { data: list, error } = await supabase
+      .from("contact_lists")
+      .insert({ workspace_id: workspaceId, name: listName.trim() })
+      .select("id")
+      .single();
+    if (error || !list) {
+      toast({ title: "Erro", description: error?.message || "Falha ao criar lista.", variant: "destructive" });
+      setCreatingList(false);
+      return;
+    }
+    const members = Array.from(selected).map((contact_id) => ({ list_id: list.id, contact_id }));
+    const { error: membersError } = await supabase.from("contact_list_members").insert(members);
+    if (membersError) {
+      toast({ title: "Erro", description: membersError.message, variant: "destructive" });
+    } else {
+      toast({ title: "Lista criada", description: `"${listName.trim()}" criada com ${selected.size} contatos.` });
+      setCreateListModal(false);
+      setListName("");
+      setSelected(new Set());
+      onListCreated?.();
+    }
+    setCreatingList(false);
+  }, [workspaceId, listName, selected, toast, onListCreated]);
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
@@ -220,9 +238,15 @@ export default function ContactsTable({ workspaceId, refreshKey }: ContactsTable
           </SelectContent>
         </Select>
 
-        <Button variant="outline" size="sm" onClick={handleVerify} disabled={selected.size === 0 || verifying}>
-          {verifying ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <PhoneCall className="h-4 w-4 mr-1" />}
-          Verificar WhatsApp
+        <Button
+          variant="outline"
+          size="sm"
+          className="border-primary/50 text-primary hover:bg-primary/10"
+          onClick={() => { setListName(""); setCreateListModal(true); }}
+          disabled={selected.size === 0}
+        >
+          <ListPlus className="h-4 w-4 mr-1" />
+          Criar Lista ({selected.size})
         </Button>
 
         <Button variant="destructive" size="sm" onClick={handleDeleteSelected} disabled={selected.size === 0 || deleting}>
@@ -338,6 +362,36 @@ export default function ContactsTable({ workspaceId, refreshKey }: ContactsTable
           )}
         </div>
       )}
+
+      {/* Create List Modal */}
+      <Dialog open={createListModal} onOpenChange={setCreateListModal}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Criar Lista de Contatos</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <p className="text-sm text-muted-foreground">
+              {selected.size} contato{selected.size !== 1 ? "s" : ""} selecionado{selected.size !== 1 ? "s" : ""} serão adicionados a esta lista.
+            </p>
+            <div className="space-y-2">
+              <Label>Nome da lista</Label>
+              <Input
+                value={listName}
+                onChange={(e) => setListName(e.target.value)}
+                placeholder="Ex: Clientes VIP, Leads Frios..."
+                onKeyDown={(e) => { if (e.key === "Enter") handleCreateList(); }}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreateListModal(false)}>Cancelar</Button>
+            <Button onClick={handleCreateList} disabled={!listName.trim() || creatingList}>
+              {creatingList ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ListPlus className="h-4 w-4 mr-2" />}
+              Criar Lista
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Edit Modal */}
       <Dialog open={!!editContact} onOpenChange={(open) => { if (!open) setEditContact(null); }}>

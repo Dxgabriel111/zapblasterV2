@@ -85,49 +85,84 @@ async function apiRequest(
 }
 
 /**
- * Uazapi v2: GET /instance/connectionState/{instanceName}
- * Header: token = instance token
+ * Uazapi v2 endpoints
+ * Auth: header "token" = instance token (apiKey)
+ *
+ * POST /instance/connect  → generates QR code / pair code
+ * GET  /instance/status   → connection state + QR updates
+ * POST /instance/disconnect → disconnects instance
  */
 export async function getQRCode() {
   const creds = await getCredentials();
   if (!creds) throw new Error("API_NOT_CONFIGURED");
   if (!creds.instanceId) throw new Error("INSTANCE_ID_REQUIRED");
-  return apiRequest("GET", `/instance/qr/${encodeURIComponent(creds.instanceId)}`);
+  // POST /instance/connect generates QR code for the instance
+  return apiRequest("POST", "/instance/connect", { instanceName: creds.instanceId });
 }
 
 export async function getStatus() {
   const creds = await getCredentials();
   if (!creds) throw new Error("API_NOT_CONFIGURED");
   if (!creds.instanceId) throw new Error("INSTANCE_ID_REQUIRED");
-  return apiRequest("GET", `/instance/connectionState/${encodeURIComponent(creds.instanceId)}`);
+  // GET /instance/status returns connection state
+  return apiRequest("GET", `/instance/status`);
 }
 
 export async function disconnect() {
   const creds = await getCredentials();
   if (!creds) throw new Error("API_NOT_CONFIGURED");
   if (!creds.instanceId) throw new Error("INSTANCE_ID_REQUIRED");
-  return apiRequest("DELETE", `/instance/logout/${encodeURIComponent(creds.instanceId)}`);
+  // POST /instance/disconnect
+  return apiRequest("POST", "/instance/disconnect", { instanceName: creds.instanceId });
 }
 
 export async function sendText(phone: string, message: string) {
-  return apiRequest("POST", "/message/sendText", { number: phone, text: message });
-}
-
-export async function sendImage(phone: string, imageUrl: string, caption?: string) {
-  return apiRequest("POST", "/message/sendMedia", {
+  const creds = await getCredentials();
+  if (!creds) throw new Error("API_NOT_CONFIGURED");
+  return apiRequest("POST", "/send/text", {
     number: phone,
-    mediatype: "image",
-    media: imageUrl,
-    caption,
+    text: message,
   });
 }
 
+export async function sendImage(phone: string, imageUrl: string, caption?: string) {
+  const creds = await getCredentials();
+  if (!creds) throw new Error("API_NOT_CONFIGURED");
+
+  // Fetch image and convert to raw base64 (Uazapi expects base64 in "file" field)
+  const imgRes = await fetch(imageUrl);
+  if (!imgRes.ok) throw new Error(`Falha ao baixar imagem: ${imgRes.status}`);
+  const arrayBuffer = await imgRes.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const base64 = btoa(binary);
+
+  const body: Record<string, unknown> = {
+    number: phone,
+    type: "image",
+    file: base64,
+  };
+  if (caption) {
+    body.text = caption;
+  }
+  return apiRequest("POST", "/send/media", body);
+}
+
 export async function getGroups() {
-  return apiRequest("GET", "/group/fetchAllGroups");
+  const creds = await getCredentials();
+  if (!creds) throw new Error("API_NOT_CONFIGURED");
+  return apiRequest("GET", "/group/list");
 }
 
 export async function checkNumber(phone: string) {
-  return apiRequest("POST", "/chat/whatsappNumbers", { numbers: [phone] });
+  const creds = await getCredentials();
+  if (!creds) throw new Error("API_NOT_CONFIGURED");
+  return apiRequest("POST", "/chat/check-number", {
+    number: phone,
+  });
 }
 
 export async function saveCredentials(

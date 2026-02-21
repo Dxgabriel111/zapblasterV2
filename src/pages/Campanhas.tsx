@@ -53,6 +53,7 @@ export default function Campanhas() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [deleteAll, setDeleteAll] = useState(false);
 
   useEffect(() => {
     fetchCampaigns();
@@ -117,7 +118,8 @@ export default function Campanhas() {
   };
 
   const handleResume = async (id: string) => {
-    await supabase.from("campaigns").update({ status: "running", started_at: new Date().toISOString() }).eq("id", id);
+    await supabase.from("campaigns").update({ status: "running" }).eq("id", id);
+    supabase.functions.invoke("process-campaign", { body: { campaignId: id } }).catch(console.error);
     toast({ title: "Campanha retomada", variant: "success" as any });
     fetchCampaigns();
   };
@@ -129,6 +131,16 @@ export default function Campanhas() {
     await supabase.from("campaigns").delete().eq("id", deleteId);
     toast({ title: "Campanha excluída" });
     setDeleteId(null);
+    fetchCampaigns();
+  };
+
+  const handleDeleteAll = async () => {
+    const ids = campaigns.map((c) => c.id);
+    if (ids.length === 0) return;
+    await supabase.from("dispatches").delete().in("campaign_id", ids);
+    await supabase.from("campaigns").delete().in("id", ids);
+    toast({ title: `${ids.length} campanha${ids.length !== 1 ? "s" : ""} excluída${ids.length !== 1 ? "s" : ""}` });
+    setDeleteAll(false);
     fetchCampaigns();
   };
 
@@ -159,11 +171,18 @@ export default function Campanhas() {
           <h1 className="text-2xl font-bold text-foreground">Campanhas</h1>
           <p className="text-muted-foreground text-sm mt-1">{campaigns.length} campanha{campaigns.length !== 1 ? "s" : ""} no total</p>
         </div>
-        {permissions.canCreateCampaigns && (
-          <Button onClick={() => navigate("/campanhas/nova")} size="lg">
-            <Plus className="h-4 w-4 mr-2" /> Nova Campanha
-          </Button>
-        )}
+        <div className="flex gap-2">
+          {permissions.canCreateCampaigns && campaigns.length > 0 && (
+            <Button variant="destructive" size="lg" onClick={() => setDeleteAll(true)}>
+              <Trash2 className="h-4 w-4 mr-2" /> Excluir Todas
+            </Button>
+          )}
+          {permissions.canCreateCampaigns && (
+            <Button onClick={() => navigate("/campanhas/nova")} size="lg">
+              <Plus className="h-4 w-4 mr-2" /> Nova Campanha
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Filters */}
@@ -259,11 +278,11 @@ export default function Campanhas() {
                               </DropdownMenuItem>
                             )}
                             {permissions.canExecuteCampaigns && c.status === "draft" && (
-                              <DropdownMenuItem onClick={() => {
-                                supabase.from("campaigns").update({ status: "running", started_at: new Date().toISOString() }).eq("id", c.id).then(() => {
-                                  toast({ title: "Campanha iniciada!", variant: "success" as any });
-                                  navigate(`/campanhas/${c.id}`);
-                                });
+                              <DropdownMenuItem onClick={async () => {
+                                await supabase.from("campaigns").update({ status: "running", started_at: new Date().toISOString() }).eq("id", c.id);
+                                supabase.functions.invoke("process-campaign", { body: { campaignId: c.id } }).catch(console.error);
+                                toast({ title: "Campanha iniciada!", variant: "success" as any });
+                                navigate(`/campanhas/${c.id}`);
                               }}>
                                 <Rocket className="h-4 w-4 mr-2" /> Iniciar
                               </DropdownMenuItem>
@@ -284,6 +303,24 @@ export default function Campanhas() {
           </CardContent>
         </Card>
       )}
+
+      {/* Delete all confirmation */}
+      <AlertDialog open={deleteAll} onOpenChange={(open) => !open && setDeleteAll(false)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir todas as campanhas?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta ação não pode ser desfeita. As {campaigns.length} campanha{campaigns.length !== 1 ? "s" : ""} e todos os seus disparos serão removidos permanentemente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteAll} className="bg-destructive hover:bg-destructive/90">
+              Excluir Todas
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Delete confirmation */}
       <AlertDialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>

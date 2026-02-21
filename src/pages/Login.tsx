@@ -111,22 +111,6 @@ export default function Login() {
           </Button>
         </form>
 
-        {/* Divider */}
-        <div className="relative my-6">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-[#2A2D36]" />
-          </div>
-          <div className="relative flex justify-center">
-            <span className="px-3 text-xs text-muted-foreground" style={{ background: "#1A1D26" }}>ou</span>
-          </div>
-        </div>
-
-        <p className="text-center text-sm text-muted-foreground">
-          Não tem uma conta?{" "}
-          <Link to="/cadastro" className="text-primary hover:underline font-medium">
-            Criar conta
-          </Link>
-        </p>
       </div>
     </div>
   );

@@ -73,16 +73,23 @@ export default function Conexao() {
 
         if (ws.uazapi_base_url && ws.uazapi_api_key) {
           try {
-      const status = await uazapi.getStatus();
-            // Uazapi v1 returns { state: "open" } when connected
-            if (status?.state === "open" || status?.connected || status?.status === "CONNECTED") {
+            const status = await uazapi.getStatus();
+            console.log("[Uazapi] Initial status check:", JSON.stringify(status, null, 2));
+            if (checkConnected(status)) {
               setState("connected");
-              setConnectedNumber(status.phone || status.number || status?.instance?.owner || "");
+              setConnectedNumber(findPhone(status));
               setLastCheck(new Date());
+              await supabase.from("workspaces").update({ connection_status: "connected" }).eq("id", profile.workspace_id);
+            } else {
+              await supabase.from("workspaces").update({ connection_status: "disconnected" }).eq("id", profile.workspace_id);
             }
           } catch {
-            // API not reachable, stay disconnected
+            // API not reachable — mark as disconnected in DB
+            await supabase.from("workspaces").update({ connection_status: "disconnected" }).eq("id", profile.workspace_id);
           }
+        } else {
+          // No API configured — ensure DB reflects disconnected
+          await supabase.from("workspaces").update({ connection_status: "disconnected" }).eq("id", profile.workspace_id);
         }
       }
       setCheckingStatus(false);
@@ -108,26 +115,66 @@ export default function Conexao() {
     }
   }, [state, countdown]);
 
+  // Recursively check if the API response indicates a connected state
+  function checkConnected(obj: unknown): boolean {
+    if (!obj || typeof obj !== "object") return false;
+    const record = obj as Record<string, unknown>;
+    // Check known status fields at this level
+    const stateVal = String(record.state || record.status || record.connectionStatus || record.connection_status || "").toLowerCase();
+    if (["open", "connected"].includes(stateVal)) return true;
+    if (record.connected === true) return true;
+    // Check nested instance object
+    if (record.instance && typeof record.instance === "object") {
+      return checkConnected(record.instance);
+    }
+    if (record.data && typeof record.data === "object") {
+      return checkConnected(record.data);
+    }
+    return false;
+  }
+
+  // Recursively find a phone number in the API response
+  function findPhone(obj: unknown): string {
+    if (!obj || typeof obj !== "object") return "";
+    const record = obj as Record<string, unknown>;
+    for (const key of ["phone", "number", "owner", "wid", "profileName", "pushname", "me"]) {
+      if (typeof record[key] === "string" && record[key]) return record[key] as string;
+    }
+    // Check nested objects
+    for (const key of ["instance", "data", "info", "user"]) {
+      if (record[key] && typeof record[key] === "object") {
+        const found = findPhone(record[key]);
+        if (found) return found;
+      }
+    }
+    return "";
+  }
+
   // Poll status while scanning
   useEffect(() => {
     if (state !== "scanning") return;
     const interval = setInterval(async () => {
       try {
         const status = await uazapi.getStatus();
-        if (status?.state === "open" || status?.connected || status?.status === "CONNECTED") {
+        console.log("[Uazapi] Polling status:", JSON.stringify(status, null, 2));
+        if (checkConnected(status)) {
           setState("connected");
-          setConnectedNumber(status.phone || status.number || status?.instance?.owner || "");
+          setConnectedNumber(findPhone(status));
           setLastCheck(new Date());
+          toast({
+            title: "✅ WhatsApp Conectado!",
+            description: "Seu WhatsApp foi conectado com sucesso. Você já pode enviar mensagens.",
+          });
           if (workspaceId) {
             await supabase.from("workspaces").update({ connection_status: "connected" }).eq("id", workspaceId);
           }
         }
-      } catch {
-        // keep polling
+      } catch (err) {
+        console.log("[Uazapi] Polling error:", err);
       }
     }, 3000);
     return () => clearInterval(interval);
-  }, [state, workspaceId]);
+  }, [state, workspaceId, toast]);
 
   const handleConnect = useCallback(async () => {
     if (!baseUrl || !apiKey) {
@@ -141,14 +188,43 @@ export default function Conexao() {
     setLoading(true);
     try {
       const res = await uazapi.getQRCode();
-      // Uazapi v1: response may be { base64: "data:image/png;base64,..." } or { qr: "..." }
-      const qr = res?.base64 || res?.qrcode || res?.qr || res?.data?.base64 || res?.data?.qrcode || res?.data?.qr;
+      console.log("[Uazapi] getQRCode full response:", JSON.stringify(res, null, 2));
+
+      // Try to find QR code in response - Uazapi v2 can return in many formats:
+      // { base64: "..." }, { qrcode: "..." }, { qr: "..." },
+      // { data: { base64: "..." } }, { instance: { qrcode: { base64: "..." } } }
+      // or even nested under other keys
+      function findQR(obj: Record<string, unknown>, depth = 0): string | null {
+        if (!obj || typeof obj !== "object" || depth > 4) return null;
+        // Check known keys at current level
+        for (const key of ["base64", "qrcode", "qr", "qrCode", "qr_code"]) {
+          const val = obj[key];
+          if (typeof val === "string" && val.length > 50) return val;
+        }
+        // Recurse into nested objects
+        for (const val of Object.values(obj)) {
+          if (val && typeof val === "object") {
+            const found = findQR(val as Record<string, unknown>, depth + 1);
+            if (found) return found;
+          }
+        }
+        return null;
+      }
+
+      const qr = findQR(res);
       if (qr) {
-        setQrCode(qr);
+        // Ensure it's a valid data URL for img src
+        const qrSrc = qr.startsWith("data:") ? qr : `data:image/png;base64,${qr}`;
+        setQrCode(qrSrc);
         setState("scanning");
         setCountdown(60);
       } else {
-        toast({ title: "Erro", description: "Não foi possível obter o QR Code.", variant: "destructive" });
+        const preview = JSON.stringify(res).substring(0, 200);
+        toast({
+          title: "Erro",
+          description: `Não foi possível obter o QR Code. Resposta da API: ${preview}`,
+          variant: "destructive",
+        });
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Erro desconhecido";
@@ -315,7 +391,7 @@ export default function Conexao() {
 
       {/* API Config card */}
       <div className="bg-card rounded-xl border p-6 space-y-5">
-        <h2 className="text-lg font-semibold">Configurações da API Uazapi</h2>
+        <h2 className="text-lg font-semibold">Configurações da API</h2>
         <div className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="base-url">URL Base da API</Label>
@@ -325,12 +401,9 @@ export default function Conexao() {
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">
-              Ex: <span className="font-mono">free.uazapi.com</span> ou <span className="font-mono">https://seu-servidor.uazapi.com</span>
-            </p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="api-key">API Key</Label>
+            <Label htmlFor="api-key">Token</Label>
             <div className="relative">
               <Input
                 id="api-key"
@@ -350,16 +423,13 @@ export default function Conexao() {
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="instance-id">Instance ID (Token da Instância)</Label>
+            <Label htmlFor="instance-id">Instance ID</Label>
             <Input
               id="instance-id"
               placeholder="Ex: YYlfFR"
               value={instanceId}
               onChange={(e) => setInstanceId(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">
-              Encontre em <span className="font-mono">free.uazapi.com</span> → sua instância → Token
-            </p>
           </div>
           <Button onClick={handleSaveConfig} disabled={savingConfig} className="w-full">
             {savingConfig ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}

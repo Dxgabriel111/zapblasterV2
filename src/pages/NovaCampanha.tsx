@@ -49,6 +49,10 @@ export default function NovaCampanha() {
   const [templateName, setTemplateName] = useState("");
   const [templateTags, setTemplateTags] = useState("");
 
+  // Schedule modal
+  const [scheduleModal, setScheduleModal] = useState(false);
+  const [scheduleDateTime, setScheduleDateTime] = useState("");
+
   // Loading
   const [saving, setSaving] = useState(false);
 
@@ -107,12 +111,33 @@ export default function NovaCampanha() {
   }, [selectedContacts.length, delayMin, delayMax]);
 
   const saveCampaign = useCallback(
-    async (status: string) => {
+    async (status: string, scheduledAt?: string) => {
       if (!workspaceId || !name.trim()) {
         toast({ title: "Erro", description: "Preencha o nome da campanha.", variant: "destructive" });
         return null;
       }
       setSaving(true);
+
+      // Upload image to Supabase Storage if a local file was selected
+      let finalImageUrl = imageUrl;
+      if (imageFile) {
+        const ext = imageFile.name.split(".").pop() || "jpg";
+        const filePath = `${workspaceId}/${Date.now()}.${ext}`;
+        const { error: uploadError } = await supabase.storage
+          .from("campaign-images")
+          .upload(filePath, imageFile, { cacheControl: "3600", upsert: true });
+
+        if (uploadError) {
+          toast({ title: "Erro ao fazer upload da imagem", description: uploadError.message, variant: "destructive" });
+          setSaving(false);
+          return null;
+        }
+
+        const { data: urlData } = supabase.storage
+          .from("campaign-images")
+          .getPublicUrl(filePath);
+        finalImageUrl = urlData.publicUrl;
+      }
 
       const { data: campaign, error } = await supabase
         .from("campaigns")
@@ -120,13 +145,14 @@ export default function NovaCampanha() {
           workspace_id: workspaceId,
           name: name.trim(),
           message_text: messageText,
-          image_url: imageUrl,
+          image_url: finalImageUrl,
           message_type: messageType,
           status,
           delay_min: delayMin,
           delay_max: delayMax,
           created_by: userId,
           ...(status === "running" ? { started_at: new Date().toISOString() } : {}),
+          ...(scheduledAt ? { scheduled_at: scheduledAt } : {}),
         })
         .select("id")
         .single();
@@ -164,10 +190,27 @@ export default function NovaCampanha() {
     }
   };
 
-  const handleSchedule = async () => {
-    const id = await saveCampaign("scheduled");
+  const handleSchedule = () => {
+    // Pre-fill with tomorrow at current time as a sensible default
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setSeconds(0, 0);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const defaultVal = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T${pad(tomorrow.getHours())}:${pad(tomorrow.getMinutes())}`;
+    setScheduleDateTime(defaultVal);
+    setScheduleModal(true);
+  };
+
+  const handleConfirmSchedule = async () => {
+    if (!scheduleDateTime) {
+      toast({ title: "Erro", description: "Selecione a data e hora do agendamento.", variant: "destructive" });
+      return;
+    }
+    const scheduledAt = new Date(scheduleDateTime).toISOString();
+    const id = await saveCampaign("scheduled", scheduledAt);
     if (id) {
-      toast({ title: "Campanha agendada" });
+      setScheduleModal(false);
+      toast({ title: "Campanha agendada", description: `Disparo agendado para ${new Date(scheduleDateTime).toLocaleString("pt-BR")}` });
       navigate("/agendamentos");
     }
   };
@@ -175,6 +218,10 @@ export default function NovaCampanha() {
   const handleStart = async () => {
     const id = await saveCampaign("running");
     if (id) {
+      // Invoke Edge Function to start server-side processing (fire-and-forget)
+      supabase.functions
+        .invoke("process-campaign", { body: { campaignId: id } })
+        .catch(console.error);
       toast({ title: "Campanha iniciada!", description: `${selectedContacts.length} disparos criados.` });
       navigate(`/campanhas/${id}`);
     }
@@ -301,9 +348,9 @@ export default function NovaCampanha() {
               <Slider
                 value={[delayMin]}
                 min={5}
-                max={60}
+                max={delayMax - 15}
                 step={1}
-                onValueChange={([v]) => { setDelayMin(v); if (v > delayMax) setDelayMax(v + 5); }}
+                onValueChange={(val) => setDelayMin(Math.min(val[0], delayMax - 15))}
               />
             </div>
             <div className="space-y-3">
@@ -313,10 +360,10 @@ export default function NovaCampanha() {
               </div>
               <Slider
                 value={[delayMax]}
-                min={10}
+                min={delayMin + 15}
                 max={120}
                 step={1}
-                onValueChange={([v]) => { setDelayMax(v); if (v < delayMin) setDelayMin(v - 5); }}
+                onValueChange={(val) => setDelayMax(Math.max(val[0], delayMin + 15))}
               />
             </div>
             <p className="text-sm text-muted-foreground">
@@ -380,6 +427,36 @@ export default function NovaCampanha() {
           Iniciar Disparo Agora
         </Button>
       </div>
+
+      {/* Schedule modal */}
+      <Dialog open={scheduleModal} onOpenChange={setScheduleModal}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Agendar Disparo</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <p className="text-sm text-muted-foreground">
+              Escolha a data e hora em que a campanha será iniciada automaticamente.
+            </p>
+            <div className="space-y-2">
+              <Label>Data e hora do disparo</Label>
+              <Input
+                type="datetime-local"
+                value={scheduleDateTime}
+                min={new Date().toISOString().slice(0, 16)}
+                onChange={(e) => setScheduleDateTime(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setScheduleModal(false)}>Cancelar</Button>
+            <Button onClick={handleConfirmSchedule} disabled={!scheduleDateTime || saving}>
+              {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Clock className="h-4 w-4 mr-2" />}
+              Confirmar Agendamento
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Template modal */}
       <Dialog open={templateModal} onOpenChange={setTemplateModal}>

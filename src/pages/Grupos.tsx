@@ -47,14 +47,14 @@ export default function Grupos() {
     setLoading(true);
     try {
       const res = await uazapi.getGroups();
-      const list: Group[] = (res?.groups || res?.data || res || []).map((g: Record<string, unknown>) => {
-        const parts = g.participants;
-        const count = Array.isArray(parts) ? parts.length : Number(g.size || g.participantsCount || 0);
-        return {
-          id: String(g.id || g.jid || g.groupId || ""),
-          name: String(g.name || g.subject || g.groupName || "Sem nome"),
-          participants: count,
-        };
+      const rawList: Record<string, unknown>[] = res?.groups || res?.data || (Array.isArray(res) ? res : []);
+      if (rawList.length > 0) {
+        console.log("[Grupos] Estrutura do primeiro grupo:", JSON.stringify(rawList[0], null, 2));
+      }
+      const list: Group[] = rawList.map((g) => {
+        const jid = String(g.JID || "");
+        const name = String(g.Name || "") || "Sem nome";
+        return { id: jid, name, participants: 0 };
       });
       setGroups(list.sort((a, b) => a.name.localeCompare(b.name)));
       setLastSync(new Date());

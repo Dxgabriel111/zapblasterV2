@@ -41,10 +41,14 @@ export default function CampanhaExecucao() {
   const [campaignName, setCampaignName] = useState("");
   const [loading, setLoading] = useState(true);
   const [logFilter, setLogFilter] = useState("all");
+  const [delayMin, setDelayMin] = useState(8);
+  const [delayMax, setDelayMax] = useState(25);
+  const [nextDispatchIn, setNextDispatchIn] = useState<number | null>(null);
+  const prevLogsLenRef = useRef(0);
   const logContainerRef = useRef<HTMLDivElement>(null);
 
   const engine = useDispatchEngine(id);
-  const { running, campaignStatus, setCampaignStatus, currentPhone, countdown, logs, stats, elapsedSeconds } = engine;
+  const { running, campaignStatus, setCampaignStatus, currentPhone, logs, stats, elapsedSeconds } = engine;
 
   // Load campaign info
   useEffect(() => {
@@ -52,23 +56,49 @@ export default function CampanhaExecucao() {
     async function load() {
       const { data } = await supabase
         .from("campaigns")
-        .select("name, status")
+        .select("name, status, delay_min, delay_max")
         .eq("id", id)
         .maybeSingle();
 
       if (data) {
         setCampaignName(data.name);
         setCampaignStatus(data.status);
-        // Auto-start if status is running
-        if (data.status === "running") {
-          engine.startEngine();
-        }
+        setDelayMin(data.delay_min ?? 8);
+        setDelayMax(data.delay_max ?? 25);
       }
       setLoading(false);
     }
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // When a new dispatch is completed, start a countdown for the next one
+  useEffect(() => {
+    if (!running) {
+      setNextDispatchIn(null);
+      prevLogsLenRef.current = logs.length;
+      return;
+    }
+    if (logs.length > prevLogsLenRef.current) {
+      const delay = Math.round(delayMin + Math.random() * (delayMax - delayMin));
+      setNextDispatchIn(delay);
+    }
+    prevLogsLenRef.current = logs.length;
+  }, [logs.length, running, delayMin, delayMax]);
+
+  // When currently sending, clear countdown
+  useEffect(() => {
+    if (currentPhone) setNextDispatchIn(null);
+  }, [currentPhone]);
+
+  // Countdown tick
+  useEffect(() => {
+    if (nextDispatchIn === null || nextDispatchIn <= 0) return;
+    const timer = setInterval(() => {
+      setNextDispatchIn((n) => (n !== null && n > 1 ? n - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [nextDispatchIn]);
 
   // Auto-scroll logs
   useEffect(() => {
@@ -79,13 +109,6 @@ export default function CampanhaExecucao() {
 
   const progress = stats.total > 0 ? ((stats.sent + stats.delivered + stats.failed) / stats.total) * 100 : 0;
   const processed = stats.sent + stats.delivered + stats.failed;
-
-  const estimatedRemaining = (() => {
-    if (processed === 0 || elapsedSeconds === 0 || stats.pending === 0) return "—";
-    const avgPerItem = elapsedSeconds / processed;
-    const remaining = Math.ceil(avgPerItem * stats.pending);
-    return formatDuration(remaining);
-  })();
 
   const filteredLogs = logs.filter((l) => {
     if (logFilter === "success") return l.status === "sent";
@@ -192,7 +215,18 @@ export default function CampanhaExecucao() {
         {/* Timing info */}
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
           <span>Tempo decorrido: <strong className="text-foreground font-mono">{formatDuration(elapsedSeconds)}</strong></span>
-          <span>Tempo restante estimado: <strong className="text-foreground font-mono">{estimatedRemaining}</strong></span>
+          <span>
+            Próximo envio em:{" "}
+            <strong className="text-foreground font-mono">
+              {currentPhone
+                ? "Enviando..."
+                : nextDispatchIn !== null && nextDispatchIn > 0
+                ? `${nextDispatchIn}s`
+                : nextDispatchIn === 0 && running
+                ? "Em breve..."
+                : "—"}
+            </strong>
+          </span>
         </div>
 
         {isRunning && currentPhone && (
@@ -200,11 +234,6 @@ export default function CampanhaExecucao() {
             <span className="text-muted-foreground">
               Enviando agora para: <strong className="text-foreground">{formatPhone(currentPhone)}</strong>
             </span>
-            {countdown > 0 && (
-              <span className="text-muted-foreground">
-                Próximo envio em: <strong className="text-primary font-mono">{countdown}s</strong>
-              </span>
-            )}
           </div>
         )}
       </div>

@@ -369,7 +369,7 @@ function ApiTab() {
   return (
     <Card className="border-border">
       <CardHeader>
-        <CardTitle className="text-lg">Configurações da API Uazapi</CardTitle>
+        <CardTitle className="text-lg">Configurações da API</CardTitle>
         <CardDescription>Configure a conexão com a API de envio de mensagens</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 max-w-md">

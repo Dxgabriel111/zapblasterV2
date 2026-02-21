@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
   CalendarIcon, Clock, Plus, Pencil, Trash2, Loader2,
-  CalendarClock, Rocket, AlertCircle,
+  CalendarClock, AlertCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -129,32 +129,35 @@ export default function Agendamentos() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  // Auto-start scheduler — check every 60s for due campaigns
+  // Realtime: refresh lists whenever any campaign in the workspace changes status
   useEffect(() => {
     if (!workspaceId) return;
 
-    const checkScheduled = async () => {
-      const now = new Date().toISOString();
-      const { data } = await supabase
-        .from("campaigns")
-        .select("id, name")
-        .eq("workspace_id", workspaceId)
-        .eq("status", "scheduled")
-        .lte("scheduled_at", now);
+    const channel = supabase
+      .channel(`agendamentos-campaigns-${workspaceId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "campaigns",
+          filter: `workspace_id=eq.${workspaceId}`,
+        },
+        () => { fetchData(); }
+      )
+      .subscribe();
 
-      if (data && data.length > 0) {
-        for (const c of data) {
-          await supabase.from("campaigns").update({ status: "running", started_at: now }).eq("id", c.id);
-          toast({ title: "Campanha iniciada", description: `"${c.name}" iniciada automaticamente.` });
-        }
-        fetchData();
-      }
-    };
+    return () => { supabase.removeChannel(channel); };
+  }, [workspaceId, fetchData]);
 
-    checkScheduled();
-    const interval = setInterval(checkScheduled, 60000);
+  // Polling fallback: while there are active scheduled campaigns, refresh every 15s
+  // (catches cases where realtime is not configured in the Supabase project)
+  useEffect(() => {
+    if (!workspaceId || activeCampaigns.length === 0) return;
+
+    const interval = setInterval(() => { fetchData(); }, 15_000);
     return () => clearInterval(interval);
-  }, [workspaceId, toast, fetchData]);
+  }, [workspaceId, activeCampaigns.length, fetchData]);
 
   const handleSchedule = async () => {
     if (!selectedCampaignId || !date) {

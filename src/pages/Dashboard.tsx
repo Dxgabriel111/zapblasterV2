@@ -69,19 +69,47 @@ export default function Dashboard() {
     return d.toISOString();
   }, [days]);
 
-  // Load workspace
+  // Load workspace + real-time connection status
   useEffect(() => {
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { setLoading(false); return; }
       const { data } = await supabase.from("profiles").select("workspace_id").eq("id", user.id).maybeSingle();
       if (data?.workspace_id) {
         setWorkspaceId(data.workspace_id);
-        const { data: ws } = await supabase.from("workspaces").select("connection_status").eq("id", data.workspace_id).maybeSingle();
-        setConnectionStatus(ws?.connection_status || "disconnected");
+        const { data: ws } = await supabase
+          .from("workspaces")
+          .select("connection_status")
+          .eq("id", data.workspace_id)
+          .maybeSingle();
+        setConnectionStatus(ws?.connection_status === "connected" ? "connected" : "disconnected");
+
+        // Subscribe to real-time changes on this workspace row
+        channel = supabase
+          .channel(`workspace_connection_${data.workspace_id}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
+              schema: "public",
+              table: "workspaces",
+              filter: `id=eq.${data.workspace_id}`,
+            },
+            (payload) => {
+              const newStatus = (payload.new as { connection_status?: string }).connection_status;
+              setConnectionStatus(newStatus === "connected" ? "connected" : "disconnected");
+            }
+          )
+          .subscribe();
       }
       setLoading(false);
     })();
+
+    return () => {
+      if (channel) supabase.removeChannel(channel);
+    };
   }, []);
 
   // Fetch dispatches + campaigns

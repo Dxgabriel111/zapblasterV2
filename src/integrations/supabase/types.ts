@@ -170,10 +170,76 @@ export type Database = {
           },
         ]
       }
+      contact_list_members: {
+        Row: {
+          contact_id: string
+          id: string
+          list_id: string
+        }
+        Insert: {
+          contact_id: string
+          id?: string
+          list_id: string
+        }
+        Update: {
+          contact_id?: string
+          id?: string
+          list_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contact_list_members_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_list_members_list_id_fkey"
+            columns: ["list_id"]
+            isOneToOne: false
+            referencedRelation: "contact_lists"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      contact_lists: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contact_lists_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       contacts: {
         Row: {
           created_at: string
           custom_fields: Json | null
+          deleted_at: string | null
           has_whatsapp: boolean | null
           id: string
           is_blacklisted: boolean | null
@@ -185,6 +251,7 @@ export type Database = {
         Insert: {
           created_at?: string
           custom_fields?: Json | null
+          deleted_at?: string | null
           has_whatsapp?: boolean | null
           id?: string
           is_blacklisted?: boolean | null
@@ -196,6 +263,7 @@ export type Database = {
         Update: {
           created_at?: string
           custom_fields?: Json | null
+          deleted_at?: string | null
           has_whatsapp?: boolean | null
           id?: string
           is_blacklisted?: boolean | null

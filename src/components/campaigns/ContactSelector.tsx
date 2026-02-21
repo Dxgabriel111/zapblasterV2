@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Search, Loader2 } from "lucide-react";
+import { Search, Loader2, List } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,6 +17,12 @@ interface SimpleContact {
   name: string | null;
 }
 
+interface ContactList {
+  id: string;
+  name: string;
+  member_count: number;
+}
+
 interface ContactSelectorProps {
   workspaceId: string | null;
   selected: SimpleContact[];
@@ -24,7 +30,7 @@ interface ContactSelectorProps {
 }
 
 export default function ContactSelector({ workspaceId, selected, onChange }: ContactSelectorProps) {
-  const [mode, setMode] = useState<"all" | "manual">("all");
+  const [mode, setMode] = useState<"all" | "manual" | "list">("all");
   const [allContacts, setAllContacts] = useState<SimpleContact[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
@@ -32,29 +38,72 @@ export default function ContactSelector({ workspaceId, selected, onChange }: Con
   const [modalSelected, setModalSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
 
-  // Fetch all contacts count
+  // Lists
+  const [lists, setLists] = useState<ContactList[]>([]);
+  const [selectedListId, setSelectedListId] = useState<string | null>(null);
+  const [listsLoading, setListsLoading] = useState(false);
+
+  // Fetch all contacts count (excluding soft-deleted)
   useEffect(() => {
     if (!workspaceId) return;
     supabase
       .from("contacts")
       .select("id", { count: "exact", head: true })
       .eq("workspace_id", workspaceId)
+      .is("deleted_at", null)
       .then(({ count }) => setTotalCount(count || 0));
   }, [workspaceId]);
 
-  // When mode is "all", load all contacts for dispatches
+  // When mode is "all", load all active contacts for dispatches
   useEffect(() => {
     if (mode !== "all" || !workspaceId) return;
     supabase
       .from("contacts")
       .select("id, phone, name")
       .eq("workspace_id", workspaceId)
+      .is("deleted_at", null)
       .order("name")
       .then(({ data }) => {
-        const contacts = (data || []) as SimpleContact[];
-        onChange(contacts);
+        onChange((data || []) as SimpleContact[]);
       });
   }, [mode, workspaceId, onChange]);
+
+  // When mode is "list", load available lists
+  useEffect(() => {
+    if (mode !== "list" || !workspaceId) return;
+    setListsLoading(true);
+    supabase
+      .from("contact_lists")
+      .select("id, name, contact_list_members(count)")
+      .eq("workspace_id", workspaceId)
+      .order("name")
+      .then(({ data }) => {
+        const parsed: ContactList[] = (data || []).map((l: Record<string, unknown>) => ({
+          id: String(l.id),
+          name: String(l.name),
+          member_count: (l.contact_list_members as { count: number }[])?.[0]?.count ?? 0,
+        }));
+        setLists(parsed);
+        setListsLoading(false);
+        // If there was a previously selected list, keep it; otherwise clear contacts
+        if (!selectedListId) onChange([]);
+      });
+  }, [mode, workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load contacts when a list is picked
+  const handleSelectList = useCallback(async (listId: string) => {
+    setSelectedListId(listId);
+    setLoading(true);
+    const { data } = await supabase
+      .from("contact_list_members")
+      .select("contacts(id, phone, name)")
+      .eq("list_id", listId);
+    const contacts: SimpleContact[] = (data || [])
+      .map((row: Record<string, unknown>) => row.contacts as SimpleContact)
+      .filter(Boolean);
+    onChange(contacts);
+    setLoading(false);
+  }, [onChange]);
 
   const openModal = useCallback(async () => {
     if (!workspaceId) return;
@@ -63,6 +112,7 @@ export default function ContactSelector({ workspaceId, selected, onChange }: Con
       .from("contacts")
       .select("id, phone, name")
       .eq("workspace_id", workspaceId)
+      .is("deleted_at", null)
       .order("name")
       .limit(500);
     setAllContacts((data || []) as SimpleContact[]);
@@ -105,7 +155,7 @@ export default function ContactSelector({ workspaceId, selected, onChange }: Con
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           variant={mode === "all" ? "default" : "outline"}
@@ -122,7 +172,54 @@ export default function ContactSelector({ workspaceId, selected, onChange }: Con
         >
           Selecionar manualmente
         </Button>
+        <Button
+          type="button"
+          variant={mode === "list" ? "default" : "outline"}
+          size="sm"
+          onClick={() => { setSelectedListId(null); setMode("list"); }}
+        >
+          <List className="h-3.5 w-3.5 mr-1" />
+          Usar Lista
+        </Button>
       </div>
+
+      {/* List picker */}
+      {mode === "list" && (
+        <div className="space-y-2">
+          {listsLoading ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
+              <Loader2 className="h-4 w-4 animate-spin" /> Carregando listas...
+            </div>
+          ) : lists.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma lista criada ainda. Vá em Contatos, selecione contatos e clique em "Criar Lista".
+            </p>
+          ) : (
+            <div className="border rounded-lg divide-y overflow-hidden">
+              {lists.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  className={`w-full flex items-center justify-between px-4 py-2.5 text-sm text-left transition-colors ${
+                    selectedListId === l.id
+                      ? "bg-primary/10 text-primary font-medium"
+                      : "hover:bg-muted/50"
+                  }`}
+                  onClick={() => handleSelectList(l.id)}
+                >
+                  <span>{l.name}</span>
+                  <span className="text-xs text-muted-foreground">{l.member_count} contatos</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {loading && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" /> Carregando contatos da lista...
+            </div>
+          )}
+        </div>
+      )}
 
       <p className="text-sm text-muted-foreground">
         {selected.length} contato{selected.length !== 1 ? "s" : ""} selecionado{selected.length !== 1 ? "s" : ""} para esta campanha

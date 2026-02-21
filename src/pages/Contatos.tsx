@@ -3,11 +3,13 @@ import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import ContactImport from "@/components/contacts/ContactImport";
 import ContactsTable from "@/components/contacts/ContactsTable";
+import ContactLists from "@/components/contacts/ContactLists";
 
 export default function Contatos() {
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [listsRefreshKey, setListsRefreshKey] = useState(0);
 
   useEffect(() => {
     async function load() {
@@ -43,7 +45,13 @@ export default function Contatos() {
         onImported={() => setRefreshKey((k) => k + 1)}
       />
 
-      <ContactsTable workspaceId={workspaceId} refreshKey={refreshKey} />
+      <ContactLists workspaceId={workspaceId} refreshKey={listsRefreshKey} />
+
+      <ContactsTable
+        workspaceId={workspaceId}
+        refreshKey={refreshKey}
+        onListCreated={() => setListsRefreshKey((k) => k + 1)}
+      />
     </div>
   );
 }
