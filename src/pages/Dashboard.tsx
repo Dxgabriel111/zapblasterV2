@@ -324,9 +324,9 @@ export default function Dashboard() {
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
         {/* Line Chart */}
-        <div className="lg:col-span-3 bg-card rounded-xl border p-5">
+        <div className="md:col-span-2 lg:col-span-3 bg-card rounded-xl border p-5">
           <h3 className="font-semibold mb-4">Disparos ao longo do tempo</h3>
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={lineData}>
@@ -349,7 +349,7 @@ export default function Dashboard() {
         </div>
 
         {/* Donut Chart */}
-        <div className="lg:col-span-2 bg-card rounded-xl border p-5">
+        <div className="md:col-span-2 lg:col-span-2 bg-card rounded-xl border p-5">
           <h3 className="font-semibold mb-4">Distribuição de Status</h3>
           {donutData.length > 0 ? (
             <ResponsiveContainer width="100%" height={280}>
@@ -397,33 +397,26 @@ export default function Dashboard() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Nome</TableHead>
-                  <TableHead>Data</TableHead>
-                  <TableHead className="text-center">Total</TableHead>
-                  <TableHead className="text-center">Enviados</TableHead>
-                  <TableHead className="text-center">Entregues</TableHead>
-                  <TableHead className="text-center">Falhas</TableHead>
                   <TableHead className="text-center">Status</TableHead>
+                  <TableHead className="text-center hidden sm:table-cell">Enviados</TableHead>
+                  <TableHead className="text-center hidden md:table-cell">Entregues</TableHead>
+                  <TableHead className="text-center hidden md:table-cell">Falhas</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {campaigns.map((c) => {
                   const d = c.dispatches || [];
-                  const total = d.length;
                   const sent = d.filter((x) => ["sent", "delivered", "read"].includes(x.status)).length;
                   const delivered = d.filter((x) => ["delivered", "read"].includes(x.status)).length;
                   const failed = d.filter((x) => x.status === "failed").length;
                   return (
                     <TableRow key={c.id}>
                       <TableCell className="font-medium">{c.name}</TableCell>
-                      <TableCell className="text-muted-foreground text-sm">
-                        {new Date(c.created_at).toLocaleDateString("pt-BR")}
-                      </TableCell>
-                      <TableCell className="text-center">{total}</TableCell>
-                      <TableCell className="text-center">{sent}</TableCell>
-                      <TableCell className="text-center text-success">{delivered}</TableCell>
-                      <TableCell className="text-center text-destructive">{failed}</TableCell>
                       <TableCell className="text-center">{statusBadge(c.status)}</TableCell>
+                      <TableCell className="text-center hidden sm:table-cell">{sent}</TableCell>
+                      <TableCell className="text-center text-success hidden md:table-cell">{delivered}</TableCell>
+                      <TableCell className="text-center text-destructive hidden md:table-cell">{failed}</TableCell>
                       <TableCell className="text-right">
                         <Button variant="ghost" size="sm" onClick={() => navigate(`/campanhas/${c.id}`)}>
                           Detalhes

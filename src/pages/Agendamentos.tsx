@@ -283,12 +283,12 @@ export default function Agendamentos() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-end gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-4">
           {/* Recurrence */}
           <div className="space-y-2">
             <Label>Recorrência</Label>
             <Select value={recurrence} onValueChange={setRecurrence}>
-              <SelectTrigger className="w-[160px]">
+              <SelectTrigger className="w-full sm:w-[160px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -299,12 +299,12 @@ export default function Agendamentos() {
             </Select>
           </div>
 
-          <div className="text-xs text-muted-foreground self-center">
+          <div className="text-xs text-muted-foreground sm:self-center">
             Fuso: America/Sao_Paulo (BRT)
           </div>
 
-          <div className="ml-auto">
-            <Button onClick={handleSchedule} disabled={scheduling || !selectedCampaignId || !date}>
+          <div className="sm:ml-auto">
+            <Button className="w-full sm:w-auto" onClick={handleSchedule} disabled={scheduling || !selectedCampaignId || !date}>
               {scheduling ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CalendarClock className="h-4 w-4 mr-2" />}
               Agendar Disparo
             </Button>
@@ -331,8 +331,8 @@ export default function Agendamentos() {
               <TableRow>
                 <TableHead>Campanha</TableHead>
                 <TableHead>Data/Hora Agendada</TableHead>
-                <TableHead className="text-center">Contatos</TableHead>
-                <TableHead>Recorrência</TableHead>
+                <TableHead className="text-center hidden sm:table-cell">Contatos</TableHead>
+                <TableHead className="hidden md:table-cell">Recorrência</TableHead>
                 <TableHead className="text-center">Status</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
@@ -342,8 +342,8 @@ export default function Agendamentos() {
                 <TableRow key={c.id}>
                   <TableCell className="font-medium">{c.name}</TableCell>
                   <TableCell>{formatScheduledAt(c.scheduled_at)}</TableCell>
-                  <TableCell className="text-center">{c.dispatchCount}</TableCell>
-                  <TableCell className="text-muted-foreground">—</TableCell>
+                  <TableCell className="text-center hidden sm:table-cell">{c.dispatchCount}</TableCell>
+                  <TableCell className="text-muted-foreground hidden md:table-cell">—</TableCell>
                   <TableCell className="text-center">
                     <Badge variant="outline" className="border-warning/50 text-warning text-xs">Agendado</Badge>
                   </TableCell>
@@ -380,7 +380,7 @@ export default function Agendamentos() {
               <TableRow>
                 <TableHead>Campanha</TableHead>
                 <TableHead>Data/Hora</TableHead>
-                <TableHead className="text-center">Contatos</TableHead>
+                <TableHead className="text-center hidden sm:table-cell">Contatos</TableHead>
                 <TableHead className="text-center">Status</TableHead>
               </TableRow>
             </TableHeader>
@@ -389,7 +389,7 @@ export default function Agendamentos() {
                 <TableRow key={c.id}>
                   <TableCell className="font-medium">{c.name}</TableCell>
                   <TableCell>{formatScheduledAt(c.scheduled_at)}</TableCell>
-                  <TableCell className="text-center">{c.dispatchCount}</TableCell>
+                  <TableCell className="text-center hidden sm:table-cell">{c.dispatchCount}</TableCell>
                   <TableCell className="text-center">
                     {c.status === "completed" ? (
                       <Badge variant="outline" className="border-success/50 text-success text-xs">Executado</Badge>

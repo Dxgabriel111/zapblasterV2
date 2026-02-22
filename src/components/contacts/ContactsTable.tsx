@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import {
   Search, Filter, Trash2, Download, Pencil, Loader2,
-  CheckCircle2, XCircle, HelpCircle, ChevronLeft, ChevronRight, ListPlus,
+  CheckCircle2, XCircle, HelpCircle, ChevronLeft, ChevronRight, ListPlus, FolderPlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,13 +38,14 @@ interface ContactsTableProps {
   onListCreated?: () => void;
 }
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE_OPTIONS = [50, 100, 150, 200];
 
 export default function ContactsTable({ workspaceId, refreshKey, onListCreated }: ContactsTableProps) {
   const { toast } = useToast();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -62,6 +63,12 @@ export default function ContactsTable({ workspaceId, refreshKey, onListCreated }
   const [listName, setListName] = useState("");
   const [creatingList, setCreatingList] = useState(false);
 
+  // Add to existing list modal
+  const [addToListModal, setAddToListModal] = useState(false);
+  const [existingLists, setExistingLists] = useState<{ id: string; name: string }[]>([]);
+  const [selectedListId, setSelectedListId] = useState("");
+  const [addingToList, setAddingToList] = useState(false);
+
   const fetchContacts = useCallback(async () => {
     if (!workspaceId) { setLoading(false); return; }
     setLoading(true);
@@ -72,7 +79,7 @@ export default function ContactsTable({ workspaceId, refreshKey, onListCreated }
       .eq("workspace_id", workspaceId)
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
-      .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+      .range(page * pageSize, (page + 1) * pageSize - 1);
 
     if (search) {
       query = query.or(`phone.ilike.%${search}%,name.ilike.%${search}%`);
@@ -91,12 +98,12 @@ export default function ContactsTable({ workspaceId, refreshKey, onListCreated }
       setTotal(count || 0);
     }
     setLoading(false);
-  }, [workspaceId, page, search, statusFilter, toast]);
+  }, [workspaceId, page, pageSize, search, statusFilter, toast]);
 
   useEffect(() => { fetchContacts(); }, [fetchContacts, refreshKey]);
 
-  // Reset page when filters change
-  useEffect(() => { setPage(0); }, [search, statusFilter]);
+  // Reset page when filters or page size change
+  useEffect(() => { setPage(0); }, [search, statusFilter, pageSize]);
 
   const toggleSelectAll = () => {
     if (selected.size === contacts.length) {
@@ -198,7 +205,36 @@ export default function ContactsTable({ workspaceId, refreshKey, onListCreated }
     setCreatingList(false);
   }, [workspaceId, listName, selected, toast, onListCreated]);
 
-  const totalPages = Math.ceil(total / PAGE_SIZE);
+  const loadExistingLists = useCallback(async () => {
+    if (!workspaceId) return;
+    const { data } = await supabase
+      .from("contact_lists")
+      .select("id, name")
+      .eq("workspace_id", workspaceId)
+      .order("name");
+    setExistingLists(data || []);
+  }, [workspaceId]);
+
+  const handleAddToList = useCallback(async () => {
+    if (!selectedListId || selected.size === 0) return;
+    setAddingToList(true);
+    const members = Array.from(selected).map((contact_id) => ({ list_id: selectedListId, contact_id }));
+    const { error } = await supabase
+      .from("contact_list_members")
+      .upsert(members, { onConflict: "list_id,contact_id", ignoreDuplicates: true });
+    if (error) {
+      toast({ title: "Erro", description: error.message, variant: "destructive" });
+    } else {
+      const name = existingLists.find((l) => l.id === selectedListId)?.name || "";
+      toast({ title: "Contatos adicionados", description: `${selected.size} contato${selected.size !== 1 ? "s" : ""} adicionado${selected.size !== 1 ? "s" : ""} à lista "${name}".` });
+      setAddToListModal(false);
+      setSelectedListId("");
+      setSelected(new Set());
+    }
+    setAddingToList(false);
+  }, [selectedListId, selected, existingLists, toast]);
+
+  const totalPages = Math.ceil(total / pageSize);
 
   const formatPhone = (phone: string) => {
     if (phone.length === 13) {
@@ -249,6 +285,17 @@ export default function ContactsTable({ workspaceId, refreshKey, onListCreated }
           Criar Lista ({selected.size})
         </Button>
 
+        <Button
+          variant="outline"
+          size="sm"
+          className="border-success/50 text-success hover:bg-success/10"
+          onClick={async () => { await loadExistingLists(); setSelectedListId(""); setAddToListModal(true); }}
+          disabled={selected.size === 0}
+        >
+          <FolderPlus className="h-4 w-4 mr-1" />
+          Adicionar à Lista ({selected.size})
+        </Button>
+
         <Button variant="destructive" size="sm" onClick={handleDeleteSelected} disabled={selected.size === 0 || deleting}>
           {deleting ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Trash2 className="h-4 w-4 mr-1" />}
           Excluir Selecionados
@@ -276,79 +323,98 @@ export default function ContactsTable({ workspaceId, refreshKey, onListCreated }
         </div>
       ) : (
         <div className="bg-card rounded-xl border overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-10">
-                  <Checkbox
-                    checked={contacts.length > 0 && selected.size === contacts.length}
-                    onCheckedChange={toggleSelectAll}
-                  />
-                </TableHead>
-                <TableHead>Número</TableHead>
-                <TableHead>Nome</TableHead>
-                <TableHead className="text-center">WhatsApp</TableHead>
-                <TableHead className="text-center">Status</TableHead>
-                <TableHead className="text-right">Ações</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {contacts.map((c) => (
-                <TableRow key={c.id} data-state={selected.has(c.id) ? "selected" : undefined}>
-                  <TableCell>
+          {/* Scrollable table body — fixed height, header sticky */}
+          <div className="h-[350px] overflow-y-auto">
+            <Table>
+              <TableHeader className="sticky top-0 z-10 bg-card">
+                <TableRow>
+                  <TableHead className="w-10">
                     <Checkbox
-                      checked={selected.has(c.id)}
-                      onCheckedChange={() => toggleSelect(c.id)}
+                      checked={contacts.length > 0 && selected.size === contacts.length}
+                      onCheckedChange={toggleSelectAll}
                     />
-                  </TableCell>
-                  <TableCell className="font-mono text-sm">{formatPhone(c.phone)}</TableCell>
-                  <TableCell>{c.name || "—"}</TableCell>
-                  <TableCell className="text-center">
-                    {c.has_whatsapp === true && <CheckCircle2 className="h-4 w-4 text-success mx-auto" />}
-                    {c.has_whatsapp === false && <XCircle className="h-4 w-4 text-destructive mx-auto" />}
-                    {c.has_whatsapp === null && <HelpCircle className="h-4 w-4 text-muted-foreground mx-auto" />}
-                  </TableCell>
-                  <TableCell className="text-center">
-                    {c.is_blacklisted ? (
-                      <Badge variant="outline" className="border-destructive/50 text-destructive text-xs">Blacklist</Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-muted-foreground text-xs">Ativo</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        onClick={() => {
-                          setEditContact(c);
-                          setEditName(c.name || "");
-                          setEditPhone(c.phone);
-                        }}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive hover:text-destructive"
-                        onClick={() => handleDeleteSingle(c.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </TableCell>
+                  </TableHead>
+                  <TableHead>Número</TableHead>
+                  <TableHead>Nome</TableHead>
+                  <TableHead className="text-center">WhatsApp</TableHead>
+                  <TableHead className="text-center">Status</TableHead>
+                  <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {contacts.map((c) => (
+                  <TableRow key={c.id} data-state={selected.has(c.id) ? "selected" : undefined}>
+                    <TableCell>
+                      <Checkbox
+                        checked={selected.has(c.id)}
+                        onCheckedChange={() => toggleSelect(c.id)}
+                      />
+                    </TableCell>
+                    <TableCell className="font-mono text-sm">{formatPhone(c.phone)}</TableCell>
+                    <TableCell>{c.name || "—"}</TableCell>
+                    <TableCell className="text-center">
+                      {c.has_whatsapp === true && <CheckCircle2 className="h-4 w-4 text-success mx-auto" />}
+                      {c.has_whatsapp === false && <XCircle className="h-4 w-4 text-destructive mx-auto" />}
+                      {c.has_whatsapp === null && <HelpCircle className="h-4 w-4 text-muted-foreground mx-auto" />}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      {c.is_blacklisted ? (
+                        <Badge variant="outline" className="border-destructive/50 text-destructive text-xs">Blacklist</Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-muted-foreground text-xs">Ativo</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          onClick={() => {
+                            setEditContact(c);
+                            setEditName(c.name || "");
+                            setEditPhone(c.phone);
+                          }}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-destructive hover:text-destructive"
+                          onClick={() => handleDeleteSingle(c.id)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t">
-              <p className="text-sm text-muted-foreground">
-                Página {page + 1} de {totalPages}
+          {/* Footer: page size + pagination */}
+          <div className="flex items-center justify-between px-4 py-3 border-t gap-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="hidden sm:inline">Exibir por página</span>
+              <Select
+                value={String(pageSize)}
+                onValueChange={(v) => setPageSize(Number(v))}
+              >
+                <SelectTrigger className="h-8 w-[70px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAGE_SIZE_OPTIONS.map((n) => (
+                    <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2">
+              <p className="text-sm text-muted-foreground whitespace-nowrap">
+                Página {page + 1} de {Math.max(1, totalPages)}
               </p>
               <div className="flex gap-1">
                 <Button variant="outline" size="icon" className="h-8 w-8" disabled={page === 0} onClick={() => setPage(page - 1)}>
@@ -359,7 +425,7 @@ export default function ContactsTable({ workspaceId, refreshKey, onListCreated }
                 </Button>
               </div>
             </div>
-          )}
+          </div>
         </div>
       )}
 
@@ -388,6 +454,46 @@ export default function ContactsTable({ workspaceId, refreshKey, onListCreated }
             <Button onClick={handleCreateList} disabled={!listName.trim() || creatingList}>
               {creatingList ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ListPlus className="h-4 w-4 mr-2" />}
               Criar Lista
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add to Existing List Modal */}
+      <Dialog open={addToListModal} onOpenChange={(open) => { if (!open) setAddToListModal(false); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Adicionar à Lista Existente</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <p className="text-sm text-muted-foreground">
+              {selected.size} contato{selected.size !== 1 ? "s" : ""} selecionado{selected.size !== 1 ? "s" : ""} serão adicionados à lista escolhida. Contatos já presentes serão ignorados.
+            </p>
+            {existingLists.length === 0 ? (
+              <p className="text-sm text-center text-muted-foreground py-4">
+                Nenhuma lista criada ainda. Crie uma lista primeiro usando "Criar Lista".
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <Label>Lista de destino</Label>
+                <Select value={selectedListId} onValueChange={setSelectedListId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecionar lista..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {existingLists.map((l) => (
+                      <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAddToListModal(false)}>Cancelar</Button>
+            <Button onClick={handleAddToList} disabled={!selectedListId || addingToList || existingLists.length === 0}>
+              {addingToList ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FolderPlus className="h-4 w-4 mr-2" />}
+              Adicionar
             </Button>
           </DialogFooter>
         </DialogContent>

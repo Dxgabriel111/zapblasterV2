@@ -259,9 +259,9 @@ export default function NovaCampanha() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Nova Campanha</h1>
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
         {/* LEFT COLUMN */}
-        <div className="lg:col-span-3 space-y-5">
+        <div className="xl:col-span-3 space-y-5">
           {/* Campaign Details */}
           <div className="bg-card rounded-xl border p-5 space-y-4">
             <h2 className="font-semibold">Detalhes da Campanha</h2>
@@ -275,7 +275,7 @@ export default function NovaCampanha() {
             </div>
             <div className="space-y-2">
               <Label>Tipo de mensagem</Label>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {MSG_TYPES.map((t) => (
                   <Button
                     key={t.value}
@@ -388,7 +388,7 @@ export default function NovaCampanha() {
         </div>
 
         {/* RIGHT COLUMN - Preview */}
-        <div className="lg:col-span-2">
+        <div className="xl:col-span-2">
           <WhatsAppPreview
             messageText={messageText}
             imageUrl={imageUrl}
@@ -404,7 +404,7 @@ export default function NovaCampanha() {
       </div>
 
       {/* Footer Actions */}
-      <div className="flex flex-wrap gap-3 justify-end border-t pt-5">
+      <div className="flex flex-col sm:flex-row flex-wrap gap-3 sm:justify-end border-t pt-5">
         <Button variant="secondary" onClick={handleDraft} disabled={saving}>
           <Save className="h-4 w-4 mr-2" />
           Salvar como Rascunho

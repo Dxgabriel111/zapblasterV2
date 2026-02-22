@@ -36,12 +36,6 @@ export function AppHeader() {
       </div>
 
       <div className="flex items-center gap-4">
-        {/* Connection status */}
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span className="h-2.5 w-2.5 rounded-full bg-success animate-pulse" />
-          <span className="hidden sm:inline">Conectado</span>
-        </div>
-
         {/* User dropdown */}
         <DropdownMenu>
           <DropdownMenuTrigger className="flex items-center gap-2 outline-none">

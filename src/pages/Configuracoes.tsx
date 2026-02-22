@@ -33,7 +33,7 @@ export default function Configuracoes() {
       <h1 className="text-2xl font-bold text-foreground">Configurações</h1>
 
       <Tabs defaultValue="perfil">
-        <TabsList className="bg-secondary">
+        <TabsList className="bg-secondary flex-wrap h-auto gap-1">
           <TabsTrigger value="perfil"><User className="h-4 w-4 mr-1.5" /> Perfil</TabsTrigger>
           {permissions.canManageTeam && (
             <TabsTrigger value="equipe"><Users className="h-4 w-4 mr-1.5" /> Equipe</TabsTrigger>
@@ -119,7 +119,7 @@ function ProfileTab() {
         <CardTitle className="text-lg">Meu Perfil</CardTitle>
         <CardDescription>Gerencie suas informações pessoais</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4 max-w-md">
+      <CardContent className="space-y-4 w-full sm:max-w-md">
         <div className="space-y-2">
           <Label>Nome</Label>
           <Input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Seu nome" className="bg-secondary border-border" />
@@ -243,14 +243,14 @@ function TeamTab() {
 
   return (
     <Card className="border-border">
-      <CardHeader className="flex flex-row items-center justify-between">
+      <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <CardTitle className="text-lg">Equipe</CardTitle>
           <CardDescription>{members.length} membro{members.length !== 1 ? "s" : ""} no workspace</CardDescription>
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
-            <Button><UserPlus className="h-4 w-4 mr-2" /> Convidar Membro</Button>
+            <Button className="w-full sm:w-auto"><UserPlus className="h-4 w-4 mr-2" /> Convidar Membro</Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
@@ -294,7 +294,7 @@ function TeamTab() {
               <TableRow className="bg-secondary/50">
                 <TableHead>Nome</TableHead>
                 <TableHead>Papel</TableHead>
-                <TableHead>Data de Entrada</TableHead>
+                <TableHead className="hidden sm:table-cell">Data de Entrada</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -302,7 +302,7 @@ function TeamTab() {
                 <TableRow key={m.id}>
                   <TableCell className="font-medium">{m.full_name || "Sem nome"}</TableCell>
                   <TableCell>{roleBadge(m.role)}</TableCell>
-                  <TableCell className="text-muted-foreground">{format(new Date(m.created_at), "dd/MM/yyyy", { locale: ptBR })}</TableCell>
+                  <TableCell className="text-muted-foreground hidden sm:table-cell">{format(new Date(m.created_at), "dd/MM/yyyy", { locale: ptBR })}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -372,7 +372,7 @@ function ApiTab() {
         <CardTitle className="text-lg">Configurações da API</CardTitle>
         <CardDescription>Configure a conexão com a API de envio de mensagens</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4 max-w-md">
+      <CardContent className="space-y-4 w-full sm:max-w-md">
         <div className="space-y-2">
           <Label>URL Base da API</Label>
           <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.uazapi.com/v1" className="bg-secondary border-border" />

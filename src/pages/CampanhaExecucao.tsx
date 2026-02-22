@@ -273,10 +273,10 @@ export default function CampanhaExecucao() {
 function LogRow({ log }: { log: DispatchLogEntry }) {
   const time = log.timestamp.toLocaleTimeString("pt-BR");
   return (
-    <div className="flex items-center gap-3 px-5 py-2.5 text-sm">
-      <span className="text-xs text-muted-foreground font-mono w-20 shrink-0">{time}</span>
-      <span className="font-mono text-xs truncate w-40 shrink-0">{formatPhone(log.phone)}</span>
-      <span className="truncate text-muted-foreground w-28 shrink-0">{log.contactName || "—"}</span>
+    <div className="flex items-center gap-2 px-3 sm:px-5 py-2.5 text-sm">
+      <span className="text-xs text-muted-foreground font-mono w-16 sm:w-20 shrink-0">{time}</span>
+      <span className="font-mono text-xs truncate min-w-0 flex-1 sm:flex-none sm:w-40 shrink-0">{formatPhone(log.phone)}</span>
+      <span className="truncate text-muted-foreground hidden sm:block sm:w-28 shrink-0">{log.contactName || "—"}</span>
       {log.status === "sent" && (
         <Badge variant="outline" className="border-success/50 text-success text-xs shrink-0">
           <CheckCircle2 className="h-3 w-3 mr-1" /> Enviado
@@ -293,7 +293,7 @@ function LogRow({ log }: { log: DispatchLogEntry }) {
         </Badge>
       )}
       {log.error && (
-        <span className="text-xs text-destructive truncate">{log.error}</span>
+        <span className="text-xs text-destructive truncate hidden md:block">{log.error}</span>
       )}
     </div>
   );

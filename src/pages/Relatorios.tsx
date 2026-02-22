@@ -389,11 +389,11 @@ export default function Relatorios() {
                   <Table>
                     <TableHeader>
                       <TableRow className="bg-secondary/50">
-                        <TableHead>Contato</TableHead>
                         <TableHead>Telefone</TableHead>
+                        <TableHead className="hidden sm:table-cell">Contato</TableHead>
                         <TableHead>Status</TableHead>
-                        <TableHead>Enviado em</TableHead>
-                        <TableHead>Erro</TableHead>
+                        <TableHead className="hidden md:table-cell">Enviado em</TableHead>
+                        <TableHead className="hidden lg:table-cell">Erro</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -401,11 +401,11 @@ export default function Relatorios() {
                         const c = contactMap[d.contact_id];
                         return (
                           <TableRow key={d.id}>
-                            <TableCell>{c?.name || "—"}</TableCell>
                             <TableCell className="font-mono text-sm">{c?.phone || "—"}</TableCell>
+                            <TableCell className="hidden sm:table-cell">{c?.name || "—"}</TableCell>
                             <TableCell>{statusBadge(d.status)}</TableCell>
-                            <TableCell>{d.sent_at ? format(new Date(d.sent_at), "dd/MM/yyyy HH:mm") : "—"}</TableCell>
-                            <TableCell className="text-sm text-muted-foreground">{d.error_message || "—"}</TableCell>
+                            <TableCell className="hidden md:table-cell">{d.sent_at ? format(new Date(d.sent_at), "dd/MM/yyyy HH:mm") : "—"}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground hidden lg:table-cell">{d.error_message || "—"}</TableCell>
                           </TableRow>
                         );
                       })}
@@ -445,14 +445,14 @@ export default function Relatorios() {
 
         <Card className="border-border">
           <CardContent className="pt-6">
-            <div className="flex flex-col sm:flex-row gap-4 items-end">
-              <div>
+            <div className="flex flex-col sm:flex-row gap-4 sm:items-end">
+              <div className="flex-1 sm:flex-none">
                 <label className="text-sm text-muted-foreground mb-1 block">Data início</label>
-                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="bg-secondary border-border w-44" />
+                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="bg-secondary border-border w-full sm:w-44" />
               </div>
-              <div>
+              <div className="flex-1 sm:flex-none">
                 <label className="text-sm text-muted-foreground mb-1 block">Data fim</label>
-                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="bg-secondary border-border w-44" />
+                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="bg-secondary border-border w-full sm:w-44" />
               </div>
               <Button onClick={fetchConsolidated} disabled={loading}>
                 <Calendar className="h-4 w-4 mr-2" /> Gerar Relatório
@@ -480,11 +480,10 @@ export default function Relatorios() {
                   <TableHeader>
                     <TableRow className="bg-secondary/50">
                       <TableHead>Campanha</TableHead>
-                      <TableHead>Data</TableHead>
-                      <TableHead className="text-right">Total</TableHead>
+                      <TableHead className="hidden sm:table-cell">Data</TableHead>
                       <TableHead className="text-right">Enviados</TableHead>
-                      <TableHead className="text-right">Entregues</TableHead>
-                      <TableHead className="text-right">Lidos</TableHead>
+                      <TableHead className="text-right hidden sm:table-cell">Entregues</TableHead>
+                      <TableHead className="text-right hidden md:table-cell">Lidos</TableHead>
                       <TableHead className="text-right">Falhas</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -492,11 +491,10 @@ export default function Relatorios() {
                     {consolidatedRows.map((r) => (
                       <TableRow key={r.id}>
                         <TableCell className="font-medium">{r.name}</TableCell>
-                        <TableCell>{r.date ? format(new Date(r.date), "dd/MM/yyyy") : "—"}</TableCell>
-                        <TableCell className="text-right">{r.total}</TableCell>
+                        <TableCell className="hidden sm:table-cell">{r.date ? format(new Date(r.date), "dd/MM/yyyy") : "—"}</TableCell>
                         <TableCell className="text-right text-primary">{r.sent}</TableCell>
-                        <TableCell className="text-right text-[hsl(var(--success))]">{r.delivered}</TableCell>
-                        <TableCell className="text-right text-emerald-400">{r.read}</TableCell>
+                        <TableCell className="text-right text-[hsl(var(--success))] hidden sm:table-cell">{r.delivered}</TableCell>
+                        <TableCell className="text-right text-emerald-400 hidden md:table-cell">{r.read}</TableCell>
                         <TableCell className="text-right text-destructive">{r.failed}</TableCell>
                       </TableRow>
                     ))}
@@ -504,15 +502,14 @@ export default function Relatorios() {
                   <TableFooter>
                     <TableRow className="bg-secondary/30 font-bold">
                       <TableCell>TOTAL</TableCell>
-                      <TableCell />
+                      <TableCell className="hidden sm:table-cell" />
                       {(() => {
-                        const t = consolidatedRows.reduce((a, r) => ({ total: a.total + r.total, sent: a.sent + r.sent, delivered: a.delivered + r.delivered, read: a.read + r.read, failed: a.failed + r.failed }), { total: 0, sent: 0, delivered: 0, read: 0, failed: 0 });
+                        const t = consolidatedRows.reduce((a, r) => ({ sent: a.sent + r.sent, delivered: a.delivered + r.delivered, read: a.read + r.read, failed: a.failed + r.failed }), { sent: 0, delivered: 0, read: 0, failed: 0 });
                         return (
                           <>
-                            <TableCell className="text-right">{t.total}</TableCell>
                             <TableCell className="text-right text-primary">{t.sent}</TableCell>
-                            <TableCell className="text-right text-[hsl(var(--success))]">{t.delivered}</TableCell>
-                            <TableCell className="text-right text-emerald-400">{t.read}</TableCell>
+                            <TableCell className="text-right text-[hsl(var(--success))] hidden sm:table-cell">{t.delivered}</TableCell>
+                            <TableCell className="text-right text-emerald-400 hidden md:table-cell">{t.read}</TableCell>
                             <TableCell className="text-right text-destructive">{t.failed}</TableCell>
                           </>
                         );
@@ -553,14 +550,14 @@ export default function Relatorios() {
 
         <Card className="border-border">
           <CardContent className="pt-6">
-            <div className="flex flex-col sm:flex-row gap-4 items-end">
-              <div>
+            <div className="flex flex-col sm:flex-row gap-4 sm:items-end">
+              <div className="flex-1 sm:flex-none">
                 <label className="text-sm text-muted-foreground mb-1 block">Data início</label>
-                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="bg-secondary border-border w-44" />
+                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="bg-secondary border-border w-full sm:w-44" />
               </div>
-              <div>
+              <div className="flex-1 sm:flex-none">
                 <label className="text-sm text-muted-foreground mb-1 block">Data fim</label>
-                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="bg-secondary border-border w-44" />
+                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="bg-secondary border-border w-full sm:w-44" />
               </div>
               <Button onClick={fetchFailures} disabled={loading} variant="destructive">
                 <AlertTriangle className="h-4 w-4 mr-2" /> Gerar Relatório

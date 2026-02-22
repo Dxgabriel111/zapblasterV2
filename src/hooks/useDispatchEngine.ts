@@ -227,7 +227,7 @@ export function useDispatchEngine(campaignId: string | undefined) {
     await supabase.from("campaigns").update({ status: "cancelled" }).eq("id", campaignId);
     await supabase
       .from("dispatches")
-      .update({ status: "failed", error_message: "Cancelado" })
+      .update({ status: "failed", error_message: "Cancelado", sent_at: new Date().toISOString() })
       .eq("campaign_id", campaignId)
       .in("status", ["pending", "sending"]);
     setCampaignStatus("cancelled");

@@ -171,14 +171,14 @@ export default function Campanhas() {
           <h1 className="text-2xl font-bold text-foreground">Campanhas</h1>
           <p className="text-muted-foreground text-sm mt-1">{campaigns.length} campanha{campaigns.length !== 1 ? "s" : ""} no total</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {permissions.canCreateCampaigns && campaigns.length > 0 && (
-            <Button variant="destructive" size="lg" onClick={() => setDeleteAll(true)}>
+            <Button variant="destructive" size="lg" className="flex-1 sm:flex-none" onClick={() => setDeleteAll(true)}>
               <Trash2 className="h-4 w-4 mr-2" /> Excluir Todas
             </Button>
           )}
           {permissions.canCreateCampaigns && (
-            <Button onClick={() => navigate("/campanhas/nova")} size="lg">
+            <Button onClick={() => navigate("/campanhas/nova")} size="lg" className="flex-1 sm:flex-none">
               <Plus className="h-4 w-4 mr-2" /> Nova Campanha
             </Button>
           )}
@@ -187,12 +187,12 @@ export default function Campanhas() {
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-sm">
+        <div className="relative flex-1 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar campanha..." className="pl-9 bg-secondary border-border" />
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-48 bg-secondary border-border">
+          <SelectTrigger className="w-full sm:w-48 bg-secondary border-border">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -236,11 +236,11 @@ export default function Campanhas() {
                   <TableRow className="bg-secondary/50">
                     <TableHead>Nome</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Contatos</TableHead>
-                    <TableHead className="text-right">Enviados</TableHead>
-                    <TableHead className="text-right">Entregues</TableHead>
-                    <TableHead className="text-right">Falhas</TableHead>
-                    <TableHead>Criada em</TableHead>
+                    <TableHead className="text-right hidden sm:table-cell">Contatos</TableHead>
+                    <TableHead className="text-right hidden sm:table-cell">Enviados</TableHead>
+                    <TableHead className="text-right hidden md:table-cell">Entregues</TableHead>
+                    <TableHead className="text-right hidden md:table-cell">Falhas</TableHead>
+                    <TableHead className="hidden lg:table-cell">Criada em</TableHead>
                     <TableHead className="w-12" />
                   </TableRow>
                 </TableHeader>
@@ -249,11 +249,11 @@ export default function Campanhas() {
                     <TableRow key={c.id} className="cursor-pointer hover:bg-muted/30" onClick={() => navigate(`/campanhas/${c.id}`)}>
                       <TableCell className="font-medium">{c.name}</TableCell>
                       <TableCell>{statusBadge(c.status)}</TableCell>
-                      <TableCell className="text-right">{c.dispatch_total}</TableCell>
-                      <TableCell className="text-right text-primary">{c.dispatch_sent}</TableCell>
-                      <TableCell className="text-right text-[hsl(var(--success))]">{c.dispatch_delivered}</TableCell>
-                      <TableCell className="text-right text-destructive">{c.dispatch_failed}</TableCell>
-                      <TableCell className="text-muted-foreground">
+                      <TableCell className="text-right hidden sm:table-cell">{c.dispatch_total}</TableCell>
+                      <TableCell className="text-right text-primary hidden sm:table-cell">{c.dispatch_sent}</TableCell>
+                      <TableCell className="text-right text-[hsl(var(--success))] hidden md:table-cell">{c.dispatch_delivered}</TableCell>
+                      <TableCell className="text-right text-destructive hidden md:table-cell">{c.dispatch_failed}</TableCell>
+                      <TableCell className="text-muted-foreground hidden lg:table-cell">
                         {format(new Date(c.created_at), "dd/MM/yyyy", { locale: ptBR })}
                       </TableCell>
                       <TableCell onClick={(e) => e.stopPropagation()}>

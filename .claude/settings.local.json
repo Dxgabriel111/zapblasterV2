@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(npx supabase link:*)"
+      "Bash(npx supabase link:*)",
+      "Bash(test:*)"
     ]
   }
 }

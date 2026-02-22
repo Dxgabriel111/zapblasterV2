@@ -128,7 +128,7 @@ async function runCampaign(
     const contact = dispatch.contacts as { phone: string; name: string | null; custom_fields: Record<string, string> | null } | null;
 
     if (!contact) {
-      await supabase.from("dispatches").update({ status: "failed", error_message: "Contato não encontrado" }).eq("id", dispatch.id);
+      await supabase.from("dispatches").update({ status: "failed", error_message: "Contato não encontrado", sent_at: new Date().toISOString() }).eq("id", dispatch.id);
       continue;
     }
 
@@ -138,7 +138,7 @@ async function runCampaign(
     const { data: blacklisted } = await supabase.from("blacklist").select("id").eq("phone", contact.phone).limit(1);
     if (blacklisted && blacklisted.length > 0) {
       console.log(`[process-campaign] ${contact.phone} is blacklisted. Skipping.`);
-      await supabase.from("dispatches").update({ status: "failed", error_message: "Número na blacklist" }).eq("id", dispatch.id);
+      await supabase.from("dispatches").update({ status: "failed", error_message: "Número na blacklist", sent_at: new Date().toISOString() }).eq("id", dispatch.id);
       continue;
     }
 
@@ -199,6 +199,7 @@ async function runCampaign(
         status: newAttempts >= 3 ? "failed" : "pending",
         error_message: errorMsg,
         attempts: newAttempts,
+        ...(newAttempts >= 3 ? { sent_at: new Date().toISOString() } : {}),
       }).eq("id", dispatch.id);
     }
 
