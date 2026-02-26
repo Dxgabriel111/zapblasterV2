@@ -134,6 +134,38 @@ export function useDispatchEngine(campaignId: string | undefined) {
     return () => clearInterval(interval);
   }, [running, campaignId, loadLogs, refreshStats]);
 
+  // ── Watchdog: re-invoke Edge Function if campaign appears stalled ──
+  // Tracks "sent+failed" count. If it hasn't changed for 60s while running,
+  // the Edge Function likely died. Re-invoke to resume the chain.
+  const lastActivityRef = useRef<{ count: number; time: number }>({ count: 0, time: Date.now() });
+  useEffect(() => {
+    if (!running || !campaignId) return;
+    const STALL_THRESHOLD_MS = 60_000; // 60 seconds without progress
+    const interval = setInterval(async () => {
+      const processed = stats.sent + stats.failed;
+      const now = Date.now();
+      if (processed !== lastActivityRef.current.count) {
+        // Progress detected — reset timer
+        lastActivityRef.current = { count: processed, time: now };
+      } else if (now - lastActivityRef.current.time > STALL_THRESHOLD_MS) {
+        // Stalled — check DB to confirm still running, then re-invoke
+        const { data } = await supabase
+          .from("campaigns")
+          .select("status")
+          .eq("id", campaignId)
+          .maybeSingle();
+        if (data?.status === "running") {
+          console.warn("[watchdog] Campaign stalled. Re-invoking Edge Function.");
+          supabase.functions
+            .invoke("process-campaign", { body: { campaignId } })
+            .catch(console.error);
+          lastActivityRef.current = { count: processed, time: now }; // reset to avoid spam
+        }
+      }
+    }, 10_000); // check every 10s
+    return () => clearInterval(interval);
+  }, [running, campaignId, stats.sent, stats.failed]);
+
   // Real-time: dispatch updates → stats + log
   useEffect(() => {
     if (!campaignId) return;
