@@ -36,7 +36,7 @@ async function runCampaign(
   serviceRoleKey: string
 ) {
   const startTime = Date.now();
-  const MAX_RUNTIME_MS = 100_000; // 100s — safe buffer before Supabase's 150s wall-clock limit
+  const MAX_RUNTIME_MS = 120_000;
 
   console.log(`[process-campaign] Starting campaign ${campaignId}`);
 
@@ -49,17 +49,6 @@ async function runCampaign(
   if (campErr) { console.error("[process-campaign] Campaign query error:", campErr.message); return; }
   if (!campaign) { console.error("[process-campaign] Campaign not found:", campaignId); return; }
   if (campaign.status !== "running") { console.log(`[process-campaign] Campaign status is '${campaign.status}', not running. Exiting.`); return; }
-
-  // Reset dispatches stuck in "sending" from a previous crashed/timed-out invocation
-  const { count: stuckCount } = await supabase
-    .from("dispatches")
-    .update({ status: "pending" })
-    .eq("campaign_id", campaignId)
-    .eq("status", "sending")
-    .select("id", { count: "exact", head: true });
-  if (stuckCount && stuckCount > 0) {
-    console.log(`[process-campaign] Reset ${stuckCount} stuck 'sending' dispatch(es) to 'pending'.`);
-  }
 
   console.log(`[process-campaign] Campaign found. workspace_id=${campaign.workspace_id}`);
 
@@ -99,30 +88,14 @@ async function runCampaign(
 
     // Timeout guard
     if (Date.now() - startTime > MAX_RUNTIME_MS) {
-      console.log(`[process-campaign] Approaching timeout after ${iteration} iterations. Self-invoking continuation.`);
+      console.log(`[process-campaign] Approaching timeout after ${iteration} iterations. Self-invoking.`);
       const { data: currentCamp } = await supabase.from("campaigns").select("status").eq("id", campaignId).maybeSingle();
       if (currentCamp?.status === "running") {
-        // Await with AbortSignal — ensures the HTTP request is physically sent before this
-        // invocation exits. The new invocation runs independently server-side even after abort.
-        const ac = new AbortController();
-        const abortTimer = setTimeout(() => ac.abort(), 6000);
-        try {
-          await fetch(selfUrl, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": `Bearer ${serviceRoleKey}`,
-              "apikey": serviceRoleKey,
-            },
-            body: JSON.stringify({ campaignId }),
-            signal: ac.signal,
-          });
-        } catch (_e) {
-          // AbortError after 6s is expected — the new invocation is running server-side
-        } finally {
-          clearTimeout(abortTimer);
-        }
-        console.log(`[process-campaign] Self-invoke dispatched for campaign ${campaignId}.`);
+        fetch(selfUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": `Bearer ${serviceRoleKey}` },
+          body: JSON.stringify({ campaignId }),
+        }).catch((e) => console.error("[process-campaign] Self-invoke error:", e));
       }
       break;
     }
