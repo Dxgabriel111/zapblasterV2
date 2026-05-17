@@ -15,6 +15,7 @@ serve(async (req) => {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? serviceRoleKey;
     const supabase = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
@@ -59,12 +60,14 @@ serve(async (req) => {
         continue;
       }
 
-      // Invoke process-campaign (fire-and-forget)
+      // Invoke process-campaign (fire-and-forget). Gateway exige anon key — service_role JWT é
+      // rejeitado com 401 no gateway HTTP, mesmo com verify_jwt=true aceitando JWTs válidos.
       fetch(`${supabaseUrl}/functions/v1/process-campaign`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${serviceRoleKey}`,
+          "Authorization": `Bearer ${anonKey}`,
+          "apikey": anonKey,
         },
         body: JSON.stringify({ campaignId: campaign.id }),
       }).catch((e) => console.error(`[check-scheduled] Failed to invoke process-campaign for ${campaign.id}:`, e));

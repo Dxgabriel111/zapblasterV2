@@ -1,0 +1,73 @@
+PROMPT DE REVERSÃO — fix de duplicatas em process-campaign (aplicada em 2026-04-25)
+=====================================================================================
+
+Cole o texto abaixo em uma sessão do Claude Code para reverter as mudanças:
+
+-------------------------------------------------------------------------------------
+Em 2026-04-25 aplicamos uma fix na Edge Function `process-campaign` para eliminar
+disparos duplicados em campanhas para grupos. A fix adicionou um "claim atômico" na
+transição de status `pending → sending` no arquivo
+`supabase/functions/process-campaign/index.ts` (aproximadamente linhas 242-254) e
+fez deploy da versão v10 no Supabase (projeto `trgqltdlceqfxgqjsdfn`, projeto
+"zapblast"). O CLAUDE.md também foi atualizado com uma seção "Histórico de mudanças
+relevantes" no fim e uma alteração na descrição da engine de disparos.
+
+Algo deu errado depois dessa mudança e preciso reverter tudo ao estado anterior:
+
+1. Reverta o código de `supabase/functions/process-campaign/index.ts` para a forma
+   anterior. O bloco que precisa voltar é:
+
+   ANTES (estado original a ser restaurado, em torno da linha 242):
+       await supabase.from("dispatches").update({ status: "sending" }).eq("id", dispatch.id);
+
+   DEPOIS (estado atual a ser removido):
+       const { data: claimed } = await supabase
+         .from("dispatches")
+         .update({ status: "sending" })
+         .eq("id", dispatch.id)
+         .eq("status", "pending")
+         .select("id");
+
+       if (!claimed || claimed.length === 0) {
+         console.log(`[process-campaign] Dispatch ${dispatch.id} já foi reivindicado por outra invocação. Pulando.`);
+         continue;
+       }
+
+   Ou seja: substitua todo o bloco "DEPOIS" pela linha única "ANTES".
+
+2. Reverta o CLAUDE.md:
+   - Remova a seção "Histórico de mudanças relevantes" no final do arquivo (toda a
+     parte que começa com "## Histórico de mudanças relevantes" até o fim do arquivo).
+   - Na seção "Engine de disparos (parte mais sensível do projeto)", item 1 (descrição
+     da Edge Function), remova a frase final que começa com "**Claim atômico** na
+     transição `pending → sending`..." até o fim daquele parágrafo. O parágrafo deve
+     terminar em "Reseta dispatches presos em `sending` (de invocação anterior que
+     crashou) para `pending` no início." (que era o final original).
+
+3. Faça deploy da versão revertida no Supabase, voltando para a versão equivalente
+   à v9 (versão anterior). Use o MCP do Supabase (plugin supabase, ferramenta
+   `deploy_edge_function`) com:
+       - project_id: trgqltdlceqfxgqjsdfn
+       - name: process-campaign
+       - entrypoint_path: index.ts
+       - verify_jwt: false   (IMPORTANTE: preservar este valor — a versão em produção
+         estava com verify_jwt=false antes da fix, e deve continuar assim)
+       - files: o conteúdo do arquivo revertido
+
+   Alternativa se preferir CLI: `npx supabase functions deploy process-campaign`.
+
+4. Confirme que o deploy gerou uma nova versão (provavelmente v11 ou maior) e que a
+   função está ACTIVE.
+
+5. Não mexa em mais nada — não toque em migrations, em outras Edge Functions
+   (`check-scheduled`, `invite-member`), nem no frontend. A fix de 2026-04-25 só
+   alterou esses dois arquivos: `process-campaign/index.ts` e `CLAUDE.md`.
+-------------------------------------------------------------------------------------
+
+NOTAS PARA O USUÁRIO (não fazem parte do prompt):
+- A versão v9 (anterior à fix) ainda existe no histórico do Supabase — também é
+  possível reverter pelo painel: Edge Functions → process-campaign → histórico de
+  versões → rollback para v9. Esse caminho é mais rápido se você quiser apenas
+  voltar a Edge Function sem mexer no código local.
+- Após reverter, as duplicatas para grupos provavelmente voltarão a ocorrer (~5 em
+  217, conforme o sintoma original).

@@ -11,8 +11,8 @@ select cron.schedule(
   '* * * * *',                  -- every minute
   $$
   select net.http_post(
-    url     := 'https://trgqltdlceqfxgqjsdfn.supabase.co/functions/v1/check-scheduled',
-    headers := '{"Content-Type": "application/json", "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRyZ3FsdGRsY2VxZnhncWpzZGZuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA3MTYyNzQsImV4cCI6MjA4NjI5MjI3NH0.-eWf208At5AXdxenGvjfkaBfuQ8ZQ51tir1O9Dr8p6U"}'::jsonb,
+    url     := 'https://usruayscvslclywtsakf.supabase.co/functions/v1/check-scheduled',
+    headers := '{"Content-Type": "application/json", "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVzcnVheXNjdnNsY2x5d3RzYWtmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg3MTE5MzIsImV4cCI6MjA5NDI4NzkzMn0.8izXVSh_XLmz5wtUQG44c4WXWqRTZnf1N4k6_TGn3V8"}'::jsonb,
     body    := '{}'::jsonb
   ) as request_id;
   $$

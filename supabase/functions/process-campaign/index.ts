@@ -70,37 +70,48 @@ async function selfInvoke(
   campaignId: string,
   initialDelayMs = 0
 ): Promise<void> {
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  // O gateway do Supabase (verify_jwt=true) rejeita Authorization com JWT service-role com 401.
+  // Padrão que passa pelo gateway: anon key em ambos os headers. A função internamente segue
+  // usando SUPABASE_SERVICE_ROLE_KEY para privilégio total no banco (via createClient no serve()).
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? serviceRoleKey;
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), 8000); // 8s to establish connection + send body
+    const timer = setTimeout(() => ac.abort(), 8000);
     try {
-      await fetch(selfUrl, {
+      const res = await fetch(selfUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${serviceRoleKey}`,
-          "apikey": serviceRoleKey,
+          "Authorization": `Bearer ${anonKey}`,
+          "apikey": anonKey,
         },
         body: JSON.stringify({ campaignId, initialDelayMs }),
         signal: ac.signal,
       });
-      // If we got a response quickly (e.g. 202), great
-      console.log(`[process-campaign] Self-invoke sent (attempt ${attempt}).`);
       clearTimeout(timer);
-      return;
+
+      if (res.ok) {
+        console.log(`[process-campaign] Self-invoke sent successfully (attempt ${attempt}, status ${res.status}).`);
+        return;
+      }
+
+      // Resposta veio mas com erro — não conta como sucesso. Loga e tenta de novo.
+      const bodyText = await res.text().catch(() => "<no body>");
+      console.warn(`[process-campaign] Self-invoke attempt ${attempt} got HTTP ${res.status}: ${bodyText.substring(0, 200)}`);
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 1500));
     } catch (e) {
       clearTimeout(timer);
       if (e instanceof DOMException && e.name === "AbortError") {
-        // AbortError after 8s is EXPECTED — the request was sent, new invocation is running
+        // AbortError após 8s = nova invocação está rodando do outro lado (esperado)
         console.log(`[process-campaign] Self-invoke request sent (aborted waiting for response, attempt ${attempt}).`);
         return;
       }
-      // Real network error — retry
       console.warn(`[process-campaign] Self-invoke attempt ${attempt} failed:`, e);
-      if (attempt < 2) await new Promise((r) => setTimeout(r, 2000));
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 1500));
     }
   }
-  console.error("[process-campaign] Self-invoke FAILED. Frontend watchdog will recover.");
+  console.error("[process-campaign] Self-invoke FAILED after 3 attempts. Frontend watchdog will recover.");
 }
 
 // ── Main processing loop ─────────────────────────────────────────────────────
@@ -239,7 +250,19 @@ async function runCampaign(
       continue;
     }
 
-    await supabase.from("dispatches").update({ status: "sending" }).eq("id", dispatch.id);
+    // Atomic claim: only one invocation can transition this dispatch from pending → sending.
+    // If another invocation already claimed it (race), .select() returns 0 rows and we skip.
+    const { data: claimed } = await supabase
+      .from("dispatches")
+      .update({ status: "sending" })
+      .eq("id", dispatch.id)
+      .eq("status", "pending")
+      .select("id");
+
+    if (!claimed || claimed.length === 0) {
+      console.log(`[process-campaign] Dispatch ${dispatch.id} já foi reivindicado por outra invocação. Pulando.`);
+      continue;
+    }
 
     let text = campaign.message_text || "";
     text = text
@@ -297,6 +320,18 @@ async function runCampaign(
         attempts: newAttempts,
         ...(newAttempts >= 3 ? { sent_at: new Date().toISOString() } : {}),
       }).eq("id", dispatch.id);
+    }
+
+    // Peek se ainda há trabalho. Se não, pula o delay e deixa o topo do loop finalizar.
+    const { count: pendingLeft } = await supabase
+      .from("dispatches")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign_id", campaignId)
+      .eq("status", "pending");
+
+    if (!pendingLeft) {
+      console.log("[process-campaign] No more pending after this dispatch. Skipping delay; will finalize on next iteration.");
+      continue;
     }
 
     // Delay between dispatches — but check timeout first
